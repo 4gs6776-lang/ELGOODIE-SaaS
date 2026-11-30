@@ -109,6 +109,7 @@ export default function DoctorWorkbench() {
   const [showCodePanel, setShowCodePanel] = useState(false)
   const [showVirtualConsult, setShowVirtualConsult] = useState(false)
   const [virtualConsultData, setVirtualConsultData] = useState(null)
+  const [showPatientHistory, setShowPatientHistory] = useState(false)
   const [medicationAlerts, setMedicationAlerts] = useState(null)
   const loading = loadingPatients || loadingVitals || loadingLabOrders || loadingPrescriptions
   // activeVitalsId was moved up to line 70 (needed for lazy-table gating)
@@ -989,8 +990,8 @@ export default function DoctorWorkbench() {
                 </div>
               ) : <div style={{ color: 'var(--muted)', fontSize: 12.5 }}>Select a patient from the queue.</div>}
             </div>
-            <div className="dash-panel" style={{ padding: 14, marginTop: 16 }}>
-              <div className="dash-panel-head" style={{ marginBottom: 10 }}><div><div className="dash-panel-title">Patient History</div><div className="dash-panel-sub">Past consultations</div></div></div>
+            <div className="dash-panel" style={{ padding: 14, marginTop: 16, cursor: 'pointer', transition: 'border-color 0.15s' }} onClick={() => activePatient && setShowPatientHistory(true)} title={activePatient ? 'Click to view full clinical history' : ''}>
+              <div className="dash-panel-head" style={{ marginBottom: 10 }}><div><div className="dash-panel-title">Patient History</div><div className="dash-panel-sub">Past consultations — click to view full history</div></div>{activePatient && <AppIcon name="chevron" size={16} style={{ color: 'var(--muted)' }} />}</div>
               {(() => {
                 const past = activePatient ? vitals.filter(v => v.patient_id === activePatient.id && v.status === 'completed').sort((a, b) => new Date(b.completed_at || b.updated_at || 0) - new Date(a.completed_at || a.updated_at || 0)).slice(0, 6) : []
                 if (past.length === 0) return <div style={{ color: 'var(--muted)', fontSize: 12.5 }}>No previous consultations on record.</div>
@@ -1006,6 +1007,7 @@ export default function DoctorWorkbench() {
                         {v.chief_complaints && !v.diagnosis && <div style={{ fontSize: 12, marginTop: 2, color: 'var(--muted)' }}>{v.chief_complaints}</div>}
                       </div>
                     ))}
+                    <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, color: 'var(--teal)', padding: '4px 0 0', textTransform: 'uppercase', letterSpacing: 0.5 }}>View Full History →</div>
                   </div>
                 )
               })()}
@@ -1572,6 +1574,233 @@ export default function DoctorWorkbench() {
           onClose={() => { setShowVirtualConsult(false); setVirtualConsultData(null) }}
         />
       )}
+
+      {/* ---- Patient History modal ----
+          Opens when the doctor clicks the "Patient History" card in
+          Row 3. Shows the active patient's FULL clinical history:
+          past consultations, all lab results (lab_orders + lab_tests
+          merged), and all prescriptions — grouped by encounter.
+          The CURRENT encounter is excluded from the consultations list
+          so the doctor sees only PREVIOUS history. */}
+      {showPatientHistory && activePatient && (
+        <PatientHistoryModal
+          patient={activePatient}
+          vitals={vitals}
+          labOrders={labOrders}
+          labTests={labTests}
+          prescriptions={prescriptions}
+          currentVitalsId={activeVitals?.id || null}
+          timezone={timezone}
+          hospital={hospital}
+          onOpenLabResult={(row) => { openLabViewer(row) }}
+          onClose={() => setShowPatientHistory(false)}
+        />
+      )}
     </>
+  )
+}
+
+// =====================================================================
+// PatientHistoryModal — full clinical history for the active patient.
+//
+// Three tabs in a scrollable modal:
+//   1. Consultations — past completed encounters (excludes current),
+//      showing complaint, diagnosis, vitals, treatment plan, and meds.
+//   2. Lab Results — all lab_orders + lab_tests merged, completed first.
+//      Clicking a completed row opens the shared LabResultViewer.
+//   3. Prescriptions — every prescription, grouped by encounter.
+// =====================================================================
+function PatientHistoryModal({ patient, vitals, labOrders, labTests, prescriptions, currentVitalsId, timezone, hospital, onOpenLabResult, onClose }) {
+  const [activeTab, setActiveTab] = useState('consultations')
+
+  const pastConsultations = useMemo(() => {
+    if (!patient) return []
+    return vitals
+      .filter(v => v.patient_id === patient.id && v.id !== currentVitalsId && v.status === 'completed')
+      .sort((a, b) => new Date(b.completed_at || b.created_at) - new Date(a.completed_at || a.created_at))
+  }, [patient, vitals, currentVitalsId])
+
+  const allLabResults = useMemo(() => {
+    if (!patient) return { completed: [], active: [] }
+    const rows = [
+      ...labOrders.filter(r => r.patient_id === patient.id).map(r => normalizeLabRow(r, 'doctor')),
+      ...labTests.filter(r => r.patient_id === patient.id).map(r => normalizeLabRow(r, 'lab')),
+    ].filter(Boolean)
+    return {
+      completed: rows.filter(r => r.stage === 'completed')
+        .sort((a, b) => new Date(b.resultedAt || 0) - new Date(a.resultedAt || 0)),
+      active: rows.filter(r => r.stage !== 'completed' && r.stage !== 'cancelled')
+        .sort((a, b) => new Date(b.requestedAt || 0) - new Date(a.requestedAt || 0)),
+    }
+  }, [patient, labOrders, labTests])
+
+  const allPrescriptions = useMemo(() => {
+    if (!patient) return []
+    return prescriptions
+      .filter(rx => rx.patient_id === patient.id || rx.patient_name === patient.full_name)
+      .sort((a, b) => new Date(b.prescribed_at || b.created_at) - new Date(a.prescribed_at || a.created_at))
+  }, [patient, prescriptions])
+
+  const prescriptionsByEncounter = useMemo(() => {
+    const groups = {}
+    allPrescriptions.forEach(rx => {
+      const key = rx.patient_vitals_id || rx.encounter_id || 'ungrouped'
+      if (!groups[key]) groups[key] = []
+      groups[key].push(rx)
+    })
+    return Object.entries(groups)
+      .map(([encounterId, meds]) => {
+        const encounter = encounterId !== 'ungrouped' ? vitals.find(v => v.id === encounterId) : null
+        return { encounterId, encounter, meds, date: encounter?.completed_at || encounter?.created_at || meds[0]?.prescribed_at || meds[0]?.created_at }
+      })
+      .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+  }, [allPrescriptions, vitals])
+
+  const age = patient?.age ?? (patient?.date_of_birth ? calculateAge(patient.date_of_birth) : null)
+
+  const TABS = [
+    { id: 'consultations', label: `Consultations (${pastConsultations.length})` },
+    { id: 'labs', label: `Lab Results (${allLabResults.completed.length + allLabResults.active.length})` },
+    { id: 'prescriptions', label: `Prescriptions (${allPrescriptions.length})` },
+  ]
+
+  return (
+    <div className="dash-modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="card dash-modal" style={{ maxWidth: 820, maxHeight: '90vh', display: 'flex', flexDirection: 'column' }} role="dialog" aria-label={`Patient history for ${patient?.full_name}`}>
+        <div className="dash-modal-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexShrink: 0 }}>
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 800 }}>Patient History</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ivory)', marginTop: 4 }}>
+              {patient?.full_name}
+              {age !== null && age !== undefined && age !== '' && <span style={{ color: 'var(--muted)', marginLeft: 8 }}>{age}y</span>}
+              {patient?.gender && <span style={{ color: 'var(--muted)', marginLeft: 8 }}>{patient.gender}</span>}
+            </div>
+            {patient?.phone && <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{patient.phone}</div>}
+          </div>
+          <button type="button" className="field-clear-btn" style={{ position: 'static' }} onClick={onClose} aria-label="Close patient history">
+            <AppIcon name="close" size={16} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', marginBottom: 12, flexShrink: 0 }}>
+          {TABS.map(tab => (
+            <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', background: 'transparent', border: 'none', borderBottom: activeTab === tab.id ? '2px solid var(--teal)' : '2px solid transparent', color: activeTab === tab.id ? 'var(--teal)' : 'var(--muted)', marginBottom: -1 }}>{tab.label}</button>
+          ))}
+        </div>
+
+        <div className="dash-modal-body" style={{ overflowY: 'auto', flex: 1 }}>
+          {activeTab === 'consultations' && (
+            pastConsultations.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 32, color: 'var(--muted)' }}>No previous consultations recorded for this patient.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {pastConsultations.map(v => {
+                  const encounterRx = prescriptions.filter(rx => rx.patient_vitals_id === v.id)
+                  return (
+                    <div key={v.id} style={{ padding: 14, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--line-soft)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, marginBottom: 8 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--teal)' }}>{formatDateTime(v.completed_at || v.created_at, timezone)}</div>
+                        {v.urgency && <span style={{ fontSize: 10.5, fontWeight: 700, color: v.urgency === 'Emergency' ? 'var(--danger)' : 'var(--gold)' }}>{v.urgency}</span>}
+                      </div>
+                      {v.chief_complaints && <div style={{ fontSize: 13, marginBottom: 4 }}><strong style={{ color: 'var(--muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 }}>Complaint:</strong> {v.chief_complaints}</div>}
+                      {v.diagnosis && <div style={{ fontSize: 13, marginBottom: 4 }}><strong style={{ color: 'var(--muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 }}>Diagnosis:</strong> {v.diagnosis}</div>}
+                      <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                        {v.blood_pressure && <span>BP {v.blood_pressure}</span>}
+                        {v.pulse_rate && <span>Pulse {v.pulse_rate}</span>}
+                        {v.temperature && <span>Temp {v.temperature}</span>}
+                        {v.weight && <span>Wt {v.weight}kg</span>}
+                      </div>
+                      {v.treatment_plan && <div style={{ fontSize: 12.5, marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--line-soft)' }}><strong style={{ color: 'var(--muted)', fontSize: 11 }}>Plan:</strong> {v.treatment_plan}</div>}
+                      {encounterRx.length > 0 && (
+                        <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--line-soft)' }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Prescribed ({encounterRx.length})</div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {encounterRx.map(rx => (
+                              <div key={rx.id} style={{ fontSize: 12 }}><strong>{rx.drug_name}</strong>{rx.dose && <span style={{ color: 'var(--muted)' }}> · {rx.dose}</span>}{rx.frequency && <span style={{ color: 'var(--muted)' }}> · {rx.frequency}</span>}{rx.duration && <span style={{ color: 'var(--muted)' }}> · {rx.duration}</span>}</div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )
+          )}
+
+          {activeTab === 'labs' && (
+            allLabResults.completed.length === 0 && allLabResults.active.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 32, color: 'var(--muted)' }}>No lab results recorded for this patient.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {allLabResults.completed.map(r => {
+                  const abnormal = r.abnormalFlag && r.abnormalFlag !== 'normal'
+                  return (
+                    <div key={r.id} role="button" tabIndex={0} aria-label={`Open result for ${r.testName}`} onClick={() => onOpenLabResult(r)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenLabResult(r) } }} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 10, cursor: 'pointer', background: abnormal ? 'var(--danger-soft)' : 'var(--bg-elevated)', border: abnormal ? '1px solid rgba(240,79,95,0.35)' : '1px solid var(--line-soft)' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          {r.testName}
+                          {abnormal && <span className={`lab-flag is-${r.abnormalFlag}`}>{r.abnormalFlag}</span>}
+                          {r.origin === 'lab' && <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'rgba(201,169,97,0.14)', color: 'var(--gold)' }}>WALK-IN</span>}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Resulted {r.resultedAt ? formatDateTime(r.resultedAt, timezone) : '—'}{r.verifiedBy ? ` · by ${r.verifiedBy}` : ''}</div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 700, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.result || '—'}{r.resultUnit ? ` ${r.resultUnit}` : ''}</span>
+                        <AppIcon name="chevron" size={14} />
+                      </div>
+                    </div>
+                  )
+                })}
+                {allLabResults.active.length > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, margin: '6px 0' }}>In progress</div>
+                    {allLabResults.active.map(r => (
+                      <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--line-soft)', marginBottom: 6 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 12.5 }}>{r.testName}</div>
+                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Requested {r.requestedAt ? formatDateTime(r.requestedAt, timezone) : '—'}</div>
+                        </div>
+                        <span className={`lab-stage is-${r.stage}`} style={{ flexShrink: 0 }}>{LAB_STAGE_LABEL[r.stage]}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          )}
+
+          {activeTab === 'prescriptions' && (
+            allPrescriptions.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 32, color: 'var(--muted)' }}>No prescriptions recorded for this patient.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {prescriptionsByEncounter.map(group => (
+                  <div key={group.encounterId} style={{ padding: 14, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--line-soft)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--teal)' }}>{group.encounter ? formatDateTime(group.date, timezone) : (group.date ? formatDateTime(group.date, timezone) : 'No date')}</div>
+                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{group.meds.length} item{group.meds.length === 1 ? '' : 's'}</span>
+                    </div>
+                    {group.encounter?.chief_complaints && <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}><strong>Complaint:</strong> {group.encounter.chief_complaints}</div>}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {group.meds.map(rx => (
+                        <div key={rx.id} style={{ fontSize: 12.5, padding: '6px 10px', borderRadius: 6, background: 'var(--bg)' }}>
+                          <strong>{rx.drug_name}</strong>{rx.dose && <span style={{ color: 'var(--muted)' }}> · {rx.dose}</span>}{rx.route && <span style={{ color: 'var(--muted)' }}> · {rx.route}</span>}{rx.frequency && <span style={{ color: 'var(--muted)' }}> · {rx.frequency}</span>}{rx.duration && <span style={{ color: 'var(--muted)' }}> · {rx.duration}</span>}
+                          {rx.instructions && <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2, fontStyle: 'italic' }}>{rx.instructions}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+        </div>
+
+        <div className="dash-modal-actions" style={{ flexShrink: 0 }}>
+          <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
   )
 }
