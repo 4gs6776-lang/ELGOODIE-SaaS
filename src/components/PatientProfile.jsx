@@ -772,9 +772,13 @@ function HistoryTab({ history, prescriptions = [], labOrders = [], patientId, pa
       })
     })
 
-    // 3. Lab orders (standalone)
+    // 3. Lab orders (standalone) — ALL lab results show as standalone
+    //    events in the timeline, regardless of whether they're linked
+    //    to a consultation. Previously, doctor-ordered labs (which have
+    //    patient_vitals_id set) were skipped here and expected to show
+    //    nested inside the consultation card — but ConsultationDetails
+    //    never rendered them, making them invisible. Now all labs show.
     labOrders.forEach(lo => {
-      if (lo.patient_vitals_id && history.some(v => v.id === lo.patient_vitals_id)) return
       events.push({
         id: `lab-${lo.id}`,
         date: lo.created_at,
@@ -783,7 +787,7 @@ function HistoryTab({ history, prescriptions = [], labOrders = [], patientId, pa
         color: 'var(--violet)',
         bg: 'rgba(118,87,232,0.10)',
         title: lo.test_name || lo.test_type || 'Lab test',
-        summary: `Status: ${lo.status || 'pending'}${lo.urgency ? ` · ${lo.urgency}` : ''}${lo.result_value ? ` · Result: ${lo.result_value}` : ''}`,
+        summary: `Status: ${lo.status || 'pending'}${lo.result ? ` · Result: ${lo.result}${lo.result_unit ? ` ${lo.result_unit}` : ''}` : ''}${lo.abnormal_flag && lo.abnormal_flag !== 'normal' ? ` · ${lo.abnormal_flag}` : ''}`,
         details: { labOrder: lo },
       })
     })
@@ -991,8 +995,11 @@ function HistoryTab({ history, prescriptions = [], labOrders = [], patientId, pa
                         <div>
                           <div><strong>Test:</strong> {e.details.labOrder.test_name || e.details.labOrder.test_type}</div>
                           <div><strong>Status:</strong> {e.details.labOrder.status}</div>
-                          {e.details.labOrder.result_value && <div><strong>Result:</strong> {e.details.labOrder.result_value}</div>}
+                          {e.details.labOrder.result && <div><strong>Result:</strong> {e.details.labOrder.result}{e.details.labOrder.result_unit ? ` ${e.details.labOrder.result_unit}` : ''}</div>}
+                          {e.details.labOrder.reference_range && <div><strong>Reference Range:</strong> {e.details.labOrder.reference_range}</div>}
+                          {e.details.labOrder.abnormal_flag && e.details.labOrder.abnormal_flag !== 'normal' && <div style={{ color: 'var(--danger)' }}><strong>Flag:</strong> {e.details.labOrder.abnormal_flag}</div>}
                           {e.details.labOrder.result_notes && <div><strong>Notes:</strong> {e.details.labOrder.result_notes}</div>}
+                          {e.details.labOrder.verified_by && <div><strong>Verified by:</strong> {e.details.labOrder.verified_by}</div>}
                         </div>
                       )}
                       {e.type === 'radiology' && (
@@ -1138,7 +1145,12 @@ function ConsultationDetails({ encounter, prescriptions, labOrders }) {
           <strong style={{ color: 'var(--gold)', fontSize: 11.5, letterSpacing: '.02em' }}>Lab Orders:</strong>
           <div style={{ fontSize: 12.5, color: 'var(--ivory)', marginTop: 4 }}>
             {labOrders.map((lo, i) => (
-              <div key={i}>• {lo.test_name || lo.test_type}{lo.priority ? ` (${lo.priority})` : ''}</div>
+              <div key={i} style={{ marginBottom: 3 }}>
+                • {lo.test_name || lo.test_type}{lo.priority ? ` (${lo.priority})` : ''}
+                <span style={{ color: 'var(--muted)', marginLeft: 6, fontSize: 11 }}>— {lo.status || 'pending'}</span>
+                {lo.result && <span style={{ color: lo.abnormal_flag && lo.abnormal_flag !== 'normal' ? 'var(--danger)' : 'var(--teal)', marginLeft: 6, fontWeight: 600 }}>Result: {lo.result}{lo.result_unit ? ` ${lo.result_unit}` : ''}</span>}
+                {lo.abnormal_flag && lo.abnormal_flag !== 'normal' && <span style={{ color: 'var(--danger)', marginLeft: 6, fontWeight: 700 }}>[{lo.abnormal_flag}]</span>}
+              </div>
             ))}
           </div>
         </div>
