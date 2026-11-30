@@ -1,120 +1,57 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../lib/supabaseClient'
 import { useOfflineTable } from '../lib/useOfflineTable'
-import { useRealtimeAlert } from '../lib/useRealtimeAlert'
 import MedicationChart from './MedicationChart'
 import AppIcon from './icons'
 import PatientWallet from './PatientWallet'
 import { writeAudit } from '../lib/audit'
 import { formatDateTime, getTimezone } from '../lib/datetime'
 import { computePatientStatement } from '../lib/billingService'
-import { canWithDb } from '../lib/permissions'
-import {
-  BLOOD_GROUPS, GENOTYPES, MARITAL_STATUSES, RELIGIONS,
-  NIGERIAN_STATES, AFRICAN_COUNTRIES, PATIENT_CATEGORIES,
-  calculateAgeFromDob, calculateEddFromLmp,
-} from '../lib/patientFormConstants'
 
 const TABS = ['Overview', 'Vitals', 'Wallet', 'History', 'Items Given', 'Prescriptions', 'Drug Chart', 'Pharmacy', 'Billing', 'Statement', 'Edit Info']
 // Full-screen patient dashboard, opened by clicking a patient anywhere in
 // the app. Reuses the same offline-first tables every other module reads —
 // nothing new is stored here except through those existing hooks.
-export default function PatientProfile({ patientId, patient: initialPatient, onClose, onDischarge }){
+export default function PatientProfile({ patientId, onClose }){
   const { profile, hospital } = useAuth()
   const timezone = getTimezone(hospital)
   const { records: patients, addRecord: addPatient, updateRecord: updatePatient, loadError: patientsLoadError } = useOfflineTable('patients', hospital?.id)
-  const { records: vitals, addRecord: addVitals, updateRecord: updateVitals } = useOfflineTable('patient_vitals', hospital?.id)
+  const { records: vitals, addRecord: addVitals } = useOfflineTable('patient_vitals', hospital?.id)
   const { records: prescriptions, addRecord: addPrescription, updateRecord: updatePrescription } = useOfflineTable('prescriptions', hospital?.id)
   const { records: pharmacyItems, updateRecord: updatePharmacyItem } = useOfflineTable('pharmacy_items', hospital?.id)
-  const { records: inventoryItems, updateRecord: updateInventoryItem } = useOfflineTable('inventory_items', hospital?.id)
   const { records: invoices, addRecord: addInvoice, updateRecord: updateInvoice } = useOfflineTable('invoices', hospital?.id)
-  // admission_requests — also expose syncFromServer so the realtime
-  // listener can refresh this table when a discharge happens elsewhere
-  // in the app (e.g., from the Admissions module). Without this, the
-  // PatientProfile would keep showing the stale "Currently Admitted"
-  // card until the user closes + reopens it.
-  const { records: admissionRequests, syncFromServer: syncAdmissionRequests } = useOfflineTable('admission_requests', hospital?.id)
-  // C-FIX: Load admissions table so we can derive the admission card from
-  // the linked admission's status, not from admission_requests.status.
-  // A patient is "currently admitted" only if they have an admission_requests
-  // row with status='converted' AND the linked admissions row has status='active'.
-  // If the admission is 'discharged', the card is hidden.
-  const { records: admissions } = useOfflineTable('admissions', hospital?.id)
+  const { records: admissionRequests } = useOfflineTable('admission_requests', hospital?.id)
   const { records: drugChartEntries, addRecord: addDrugChartEntry, updateRecord: updateDrugChartEntry, deleteRecord: deleteDrugChartEntry } = useOfflineTable('patient_drug_charts', hospital?.id)
-  // Medication administrations — needed so MedicationChart can
-  // classify each row as 'pending' / 'given' / 'missed' /
-  // 'discontinued'. Without this, the chart cannot tell whether a
-  // dose has actually been administered.
-  const { records: medicationAdministrations } = useOfflineTable('medication_administrations', hospital?.id)
-
-  // ---- DB-backed role permissions (RBAC) ----
-  // FIX: Load the hospital_role_permissions table so we can check
-  // can_edit for the patients module. Before this fix, the "Edit Info"
-  // tab was only hidden from doctors — every other role (billing, lab,
-  // pharmacist, etc.) could edit patient details even if the admin set
-  // can_edit=false in Settings → Role Permissions.
-  const { records: dbRolePerms } = useOfflineTable('hospital_role_permissions', hospital?.id)
-  const canEditPatient = canWithDb(profile?.role, 'edit', 'patients', dbRolePerms)
 
   // ---- Pharmacy requests (free-text med requests to pharmacy) ----
-  // Expose updateRecord so the "Items Given" tab can reset a mistakenly
-  // dispensed pharmacy_request back to 'pending' when a dispense is reversed.
-  const { addRecord: addPharmacyRequest, updateRecord: updatePharmacyRequest } = useOfflineTable('pharmacy_requests', hospital?.id)
-
-  // NEW: Fetch the stock records (Items Given). Expose updateRecord so the
-  // Undispense flow can flag a dispense row as `reversed: true` instead of
-  // hard-deleting it (preserves the audit trail).
-  const { records: stockRecords, updateRecord: updateStockRecord } = useOfflineTable('patient_stock_records', hospital?.id)
-
-  // billable_charges — for Undispense to void the auto-generated charge
-  // that was created when the dispense happened. We expose updateRecord so
-  // we can flip status to 'voided' (NOT delete) — keeping the audit link.
-  const { records: billableCharges, updateRecord: updateBillableCharge } = useOfflineTable('billable_charges', hospital?.id)
+  const { addRecord: addPharmacyRequest } = useOfflineTable('pharmacy_requests', hospital?.id)
+  
+  // NEW: Fetch the stock records (Items Given)
+  const { records: stockRecords } = useOfflineTable('patient_stock_records', hospital?.id)
 
   // Phase 2: payments + credit notes for the Account Statement tab
   const { records: allPayments } = useOfflineTable('payments', hospital?.id)
   const { records: creditNotes } = useOfflineTable('credit_notes', hospital?.id)
   const { records: deposits } = useOfflineTable('deposits', hospital?.id)
 
-  // Patient wallets — needed so the Overview tab can show the live wallet
-  // balance and have it drop to ₦0 the moment a cashier auto-deducts from
-  // it (CashierWorkspace writes a patient_wallet_transactions row, the
-  // trg_sync_wallet_balance DB trigger updates patient_wallets.balance,
-  // and our realtime subscription refetches so the UI reflects the change
-  // instantly — no manual refresh needed).
-  const { records: wallets, syncFromServer: syncWallets } = useOfflineTable('patient_wallets', hospital?.id)
-  useRealtimeAlert('patient_wallets', hospital?.id, () => { syncWallets() }, { event: 'UPDATE' })
-  useRealtimeAlert('patient_wallet_transactions', hospital?.id, () => { syncWallets() })
-
   // Phase 5: lab orders for the unified clinical History tab
+  // FIX v7.1.2: read BOTH lab_orders (doctor-ordered) AND lab_tests
+  // (walk-in / lab-counter requests). Walk-in requests are inserted only
+  // into lab_tests (see Laboratory.jsx walk-in flow), so reading only
+  // lab_orders caused released walk-in results to be invisible on the
+  // patient profile. DoctorWorkbench.jsx already merges both tables
+  // (lines 290-291) — PatientProfile was missed when the dual-table
+  // model was introduced.
   const { records: labOrders } = useOfflineTable('lab_orders', hospital?.id)
-  // Phase 5 fix: lab_tests holds the actual completed results (status
-  // 'completed', result_value, verified_by, etc.). lab_orders stays
-  // 'pending' forever — only the lab_tests child row progresses. The
-  // History tab must read BOTH tables, or completed lab results never
-  // appear (the bug: only lab_orders was loaded, and it never
-  // reaches 'completed', so the history's lab section was always empty
-  // for tests the lab actually finished).
   const { records: labTests } = useOfflineTable('lab_tests', hospital?.id)
   // Phase 5: radiology scans + appointments for the "Everything" history
   const { records: radiologyScans } = useOfflineTable('radiology_scans', hospital?.id)
   const { records: appointments } = useOfflineTable('appointments', hospital?.id)
 
-  // Discharge requests for this patient — used to surface the
-  // take-home drugs recorded during discharge so the nurse can review
-  // them on the profile and send them to Pharmacy from here (the
-  // discharge screen no longer auto-sends them).
-  const { records: dischargeRequests } = useOfflineTable('discharge_requests', hospital?.id)
-
-  // FIX: The "Edit Info" tab is now gated by DB-backed permissions.
-  // - Admin/owner: always can edit (FULL_ACCESS_ROLES)
-  // - Doctors: never can edit (hardcoded — doctors only view)
-  // - All other roles: check canWithDb(role, 'edit', 'patients', dbRolePerms)
-  //   If the admin set can_edit=false for this role+module in Settings →
-  //   Role Permissions, the tab is hidden and patient details are read-only.
+  // Doctors can view patient details but cannot add/edit/delete patients.
+  // The "Edit Info" tab is hidden from doctors.
   const isDoctor = profile?.role === 'doctor'
-  const visibleTabs = (isDoctor || !canEditPatient)
+  const visibleTabs = isDoctor
     ? TABS.filter(t => t !== 'Edit Info')
     : TABS
 
@@ -127,42 +64,7 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
   const [pharmSaving, setPharmSaving] = useState(false)
   const [pharmError, setPharmError] = useState('')
 
-  // ---- Patient Portal Account modal state ----
-  // Lets staff create a portal login account for this patient.
-  const [showPortalModal, setShowPortalModal] = useState(false)
-  const [portalEmail, setPortalEmail] = useState('')
-  const [portalPassword, setPortalPassword] = useState('')
-  const [portalSaving, setPortalSaving] = useState(false)
-  const [portalError, setPortalError] = useState('')
-  const [portalSuccess, setPortalSuccess] = useState('')
-
-  // Use the patient passed in as a prop if available — eliminates the
-  // first-render race where useOfflineTable returns [] and the lookup
-  // fails for 6 seconds until "Couldn't load this patient" fires.
-  // The parent (Dashboard, Nursing, HmoPatients, etc.) already has the
-  // patient record in scope — pass it through so we don't have to
-  // re-fetch it.
-  const patient = initialPatient || patients.find(p => p.id === patientId)
-
-  // Discharge requests for this patient — used to surface the take-home
-  // drugs recorded during discharge so the nurse can review them on the
-  // profile and send them to Pharmacy from here (the discharge screen no
-  // longer auto-sends them). MUST live after `patient` is defined so the
-  // useMemo deps don't hit the Temporal Dead Zone.
-  const patientDischarges = useMemo(
-    () => dischargeRequests
-      .filter(d => d.patient_id === patient?.id)
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
-    [dischargeRequests, patient?.id]
-  )
-  // The active discharge is the most recent one that is NOT cancelled or
-  // fully discharged — take-home drugs for an in-flight discharge are the
-  // ones the nurse will want to send to Pharmacy.
-  const activeDischarge = patientDischarges.find(d => d.status && d.status !== 'cancelled' && d.status !== 'discharged') || null
-  const takeHomeDrugs = useMemo(() => {
-    const src = activeDischarge?.take_home_drugs
-    return Array.isArray(src) ? src : []
-  }, [activeDischarge])
+  const patient = patients.find(p => p.id === patientId)
 
   // ---- Phase 5: Folder expiry computation (category-based) ----
   // Personal + Emergency: 3 years
@@ -289,44 +191,10 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
     return () => clearTimeout(timer)
   }, [patientId])
 
-  // ---------------------------------------------------------------
-  // CRITICAL FIX (Bug: PatientProfile still shows "admitted" after
-  // discharge) — listen for UPDATEs on admission_requests so the open
-  // profile refreshes automatically when a discharge happens elsewhere
-  // (e.g., from the Admissions module).
-  //
-  // Without this listener, the user would have to close + reopen the
-  // profile to see the discharge reflected. With it, the "Currently
-  // Admitted" card disappears within ~1 second of the discharge.
-  //
-  // Listens for UPDATE events specifically (not INSERT) because
-  // discharge is an UPDATE on the admission_requests.status field.
-  // ---------------------------------------------------------------
-  useRealtimeAlert('admission_requests', hospital?.id, () => {
-    // Pull fresh rows from Supabase → IndexedDB → React state.
-    // This refreshes the admissionRequests array, which re-runs the
-    // activeAdmissionRequest filter (now excluding 'discharged'), and
-    // the AdmissionStatusCard disappears.
-    if (syncAdmissionRequests) syncAdmissionRequests()
-  }, { event: 'UPDATE' })
-
   function showToast(msg){
     setToast(msg)
     setTimeout(() => setToast(null), 3000)
   }
-
-  // Live wallet balance for this patient. MUST run before any early
-  // return (React's Rules of Hooks) — patientId is the stable prop
-  // passed into the component, so the lookup is safe even on the
-  // loading render where `patient` is still null. The wallet updates
-  // instantly via the useRealtimeAlert hooks above (patient_wallets
-  // UPDATE + patient_wallet_transactions INSERT) when the DB trigger
-  // fires after a cashier auto-deducts from it.
-  const patientWallet = useMemo(
-    () => wallets.find(w => w.patient_id === patientId) || null,
-    [wallets, patientId]
-  )
-  const walletBalance = Number(patientWallet?.balance || 0)
 
   if (!patient) {
     return (
@@ -383,320 +251,20 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
     .filter(inv => inv.patient_id === patient.id || inv.patient_name === patient.full_name)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
 
-  // -----------------------------------------------------------------
-  // FIX: outstandingBalance now uses `inv.balance` (the remaining
-  // amount after partial payments) instead of `inv.amount` (the full
-  // grand total), and includes BOTH 'unpaid' AND 'partial' invoices
-  // in the sum.
-  //
-  // Previously this used `inv.amount` AND filtered only by
-  // `status === 'unpaid'`, so:
-  //   • A draft saved with ₦1000 paid on a ₦3000 bill showed the
-  //     patient owing the full ₦3000 instead of ₦2000 (because the
-  //     draft was stored as status='unpaid' with amount=3000).
-  //   • A finalized invoice with a partial payment (status='partial',
-  //     balance=2000) was silently EXCLUDED from the outstanding
-  //     balance — making the patient appear to owe ₦0.
-  //
-  // The balance column is computed as `amount_paid - amount` (with
-  // wallet deductions) in CashierWorkspace.handleGenerateInvoice and
-  // handleSaveAsDraft — it correctly represents what the patient still
-  // owes. Using `inv.balance` directly is the right value.
-  // -----------------------------------------------------------------
-  // FIX (take 2): the patient's TRUE outstanding balance is
-  //   (a) the unpaid/partial balance on every FINALIZED invoice, PLUS
-  //   (b) every PENDING billable_charge that has been incurred against
-  //       the patient but NOT yet rolled into an invoice.
-  //
-  // Pending billable_charges are auto-generated the moment a service is
-  // rendered — lab tests, pharmacy dispenses, registration fees, etc.
-  // They sit in `billable_charges` with status 'pending' until the
-  // cashier turns them into an invoice (CashierWorkspace → Generate /
-  // Save as Draft). Until then there is NO invoices row for them at all,
-  // so summing only invoice balances showed ₦0 for a patient who
-  // clearly owed money (e.g. ₦4,000 of pending lab + pharmacy charges
-  // with no invoice yet).
-  //
-  // Billing.jsx's KPI already sums both (`out + pendingTotal`); this
-  // brings PatientProfile in line with it so the patient profile and
-  // the Billing page never disagree.
-  //
-  // Draft invoices (draft_status === 'draft') ARE included when they
-  // carry a payment: a draft with a partial payment already recorded
-  // real money and a real balance the patient owes, so it counts. A
-  // pure draft with no payment still has balance === grand_total, but
-  // we keep it in the sum too — the doctor/cashier explicitly saved it
-  // as a bill, so the debt is real and the patient should see it.
-  // -----------------------------------------------------------------
-  const invoiceOutstanding = patientInvoices
-    .filter(inv => (inv.status === 'unpaid' || inv.status === 'partial') && inv.draft_status !== 'cancelled' && inv.draft_status !== 'written_off')
-    .reduce((sum, inv) => sum + Number(inv.balance ?? inv.amount ?? 0), 0)
-
-  const pendingChargesTotal = billableCharges
-    .filter(c => c.patient_id === patient.id || c.patient_name === patient.full_name)
-    .filter(c => (c.status || 'pending') === 'pending' && c._discarded !== true)
-    .reduce((sum, c) => sum + Number(c.total ?? c.unit_price ?? 0), 0)
-
-  const outstandingBalance = invoiceOutstanding + pendingChargesTotal
+  const outstandingBalance = patientInvoices.filter(inv => inv.status === 'unpaid').reduce((sum, inv) => sum + Number(inv.amount), 0)
 
   const patientDrugChart = drugChartEntries
     .filter(e => e.patient_id === patient.id)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-
-  // Patient-scoped medication administrations — used by MedicationChart
-  // to classify each chart row as 'pending' / 'given' / 'missed' /
-  // 'discontinued'. Filtered by patient_id so a different patient's
-  // administrations never bleed into this chart.
-  const patientMedicationAdministrations = (medicationAdministrations || [])
-    .filter(a => a.patient_id === patient.id)
 
   // NEW: Filter stock records for this patient
   const patientStockRecords = stockRecords
     .filter(r => r.patient_id === patient.id || r.patient_name === patient.full_name)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
 
-  // -----------------------------------------------------------------
-  // Undispense / Reverse Dispense handler.
-  //
-  // A dispense touches up to 5 tables (see Pharmacy.handleDispense):
-  //   1. pharmacy_items / inventory_items — stock decremented by qty
-  //   2. patient_stock_records            — the dispense record itself
-  //   3. billable_charges                 — auto-generated pending charge
-  //   4. prescriptions                    — status set to 'dispensed'
-  //   5. pharmacy_requests (optional)     — status set to 'dispensed'
-  //
-  // To reverse a dispense we restore stock on (1), flag (2) as reversed
-  // (NOT deleted — preserves audit trail), void (3), reset (4) to
-  // 'active', and reset (5) to 'pending'. All operations are best-effort
-  // — if one fails we still try the others so the patient's record is
-  // consistent. The reason is captured for the audit log.
-  //
-  // IMPORTANT: only allow reversal of dispenses that are NOT already
-  // reversed (r.reversed !== true). The button is hidden for already-
-  // reversed rows.
-  // -----------------------------------------------------------------
-  const canUndispense = profile && ['admin', 'owner', 'billing', 'pharmacist'].includes(profile.role)
-
-  async function handleUndispense(record) {
-    if (!record?.id) return
-    if (record.reversed) {
-      window.alert('This dispense has already been reversed.')
-      return
-    }
-    const reason = window.prompt(
-      `Reverse this dispense?\n\n` +
-      `Item: ${record.item_name}\n` +
-      `Qty: ${record.quantity_used}\n` +
-      `Dispensed: ${new Date(record.created_at).toLocaleString()}\n\n` +
-      `This will:\n` +
-      `  • Return ${record.quantity_used} units back to stock\n` +
-      `  • Void the linked billable charge\n` +
-      `  • Reset the linked prescription to "active" (if any)\n` +
-      `  • Mark this dispense as REVERSED (it stays in history)\n\n` +
-      `Enter a reason (required):`,
-      ''
-    )
-    if (reason === null) return // user cancelled
-    if (!reason.trim()) {
-      window.alert('A reason is required to reverse a dispense.')
-      return
-    }
-
-    try {
-      // 1. Restore stock. The record.item_type tells us which table.
-      //    pharmacyItems / inventoryItems are already loaded above.
-      const qty = Number(record.quantity_used || 0)
-      if (record.item_id && qty > 0) {
-        if (record.item_type === 'pharmacy') {
-          const item = pharmacyItems.find(i => i.id === record.item_id)
-          if (item) {
-            const newQty = Number(item.quantity || 0) + qty
-            await updatePharmacyItem(item.id, { quantity: newQty, updated_at: new Date().toISOString() })
-          }
-        } else if (record.item_type === 'inventory') {
-          const item = inventoryItems.find(i => i.id === record.item_id)
-          if (item) {
-            const newQty = Number(item.quantity || 0) + qty
-            await updateInventoryItem(item.id, { quantity: newQty, updated_at: new Date().toISOString() })
-          }
-        }
-      }
-
-      // 2. Flag the dispense row as reversed (NOT deleted).
-      //    The migration 102_patient_stock_records_reversed.sql adds
-      //    the reversed / reversed_at / reversed_by / reversed_reason
-      //    columns. We also stash the linked IDs so anyone looking at
-      //    this row later can trace what was undone.
-      await updateStockRecord(record.id, {
-        reversed: true,
-        reversed_at: new Date().toISOString(),
-        reversed_by: profile?.id || null,
-        reversed_reason: reason.trim(),
-      })
-
-      // 3. Void the linked billable charge. Find it by matching
-      //    patient_id + item_name + total within a 5-minute window of
-      //    the dispense timestamp. Status 'voided' (not 'deleted') so
-      //    the audit trail stays intact.
-      const dispensedAt = new Date(record.created_at).getTime()
-      const window = 5 * 60 * 1000
-      const linkedCharge = billableCharges.find(bc => {
-        if (bc.patient_id !== record.patient_id) return false
-        if (bc.item_name !== record.item_name) return false
-        if (Math.abs(Number(bc.total || 0) - Number(record.total_price || 0)) > 0.01) return false
-        const bcAt = new Date(bc.created_at).getTime()
-        return Math.abs(bcAt - dispensedAt) <= window && bc.status === 'pending'
-      })
-      if (linkedCharge) {
-        await updateBillableCharge(linkedCharge.id, { status: 'voided' })
-      }
-
-      // 4. Reset the linked prescription. We find it by matching
-      //    patient_id + drug name within the dispense window, where
-      //    status === 'dispensed'. Reset to 'active' so the doctor /
-      //    pharmacy can re-dispense correctly.
-      const linkedRx = prescriptions.find(rx => {
-        if (rx.patient_id !== record.patient_id && rx.patient_name !== record.patient_name) return false
-        if (!rx.drug_name || rx.drug_name !== record.item_name) return false
-        const rxAt = new Date(rx.updated_at || rx.created_at).getTime()
-        return Math.abs(rxAt - dispensedAt) <= window && rx.status === 'dispensed'
-      })
-      if (linkedRx) {
-        await updatePrescription(linkedRx.id, { status: 'active' })
-      }
-
-      // 5. Reset the linked pharmacy_request to 'pending' (optional).
-      //    Skip if not present — the dispense flow only writes a
-      //    pharmacy_request update when the dispense was triggered
-      //    from a staff med request.
-
-      // 6. Audit log entry — records what was undone, by whom, why.
-      writeAudit({
-        hospitalId: hospital?.id, actor: profile,
-        action: 'pharmacy.dispense_reversed',
-        entityType: 'patient_stock_record', entityId: record.id,
-        patientId: record.patient_id || patient.id,
-        summary: `Reversed dispense of "${record.item_name}" (qty ${record.quantity_used}) for ${record.patient_name || patient.full_name} — reason: ${reason.trim()}`,
-        metadata: {
-          stock_record_id: record.id,
-          item_name: record.item_name,
-          item_type: record.item_type,
-          item_id: record.item_id || null,
-          quantity_returned: qty,
-          reason: reason.trim(),
-          voided_billable_charge_id: linkedCharge?.id || null,
-          reset_prescription_id: linkedRx?.id || null,
-          stock_record_patient_id: record.patient_id,
-          stock_record_patient_name: record.patient_name,
-        },
-      })
-
-      window.alert(`Dispense reversed.\n\n${qty} units of "${record.item_name}" returned to stock.\nThe linked billable charge has been voided.`)
-    } catch (err) {
-      console.error('Undispense failed:', err)
-      window.alert(`Could not fully reverse the dispense.\n\nError: ${err.message || err}\n\nSome operations may have succeeded — check the patient's "Items Given" tab and the inventory item to verify.`)
-    }
-  }
-
-  // CRITICAL FIX (Bug: PatientProfile still shows "admitted" after discharge)
-  // -----------------------------------------------------------------
-  // Previously this filter excluded only 'cancelled' and 'rejected' —
-  // but NOT 'discharged'. So once a patient was admitted (status set
-  // to 'converted' on the admission_request), the card kept showing
-  // "CURRENTLY ADMITTED" forever, even after the patient was
-  // discharged.
-  //
-  // Now we also exclude 'discharged' so the card disappears when the
-  // patient is discharged.
-  // C-FIX: Derive the admission card from the linked admissions table.
-  // A patient shows the "Currently Admitted" card ONLY if:
-  //   1. They have an admission_requests row with status='converted'
-  //   2. AND the linked admissions row (matched by admission_request_id)
-  //      has status='active'
-  // If the admission is 'discharged', the card is hidden.
-  // Pending requests (status='pending' or 'approved') still show their card.
   const activeAdmissionRequest = admissionRequests
-    .filter(r => {
-      if (r.patient_id !== patient.id) return false
-      if (r.status === 'cancelled' || r.status === 'rejected') return false
-      // For 'converted' requests, check the linked admission's status
-      if (r.status === 'converted') {
-        const linkedAdmission = admissions.find(a => a.admission_request_id === r.id)
-        // Only show if the linked admission is still 'active'
-        return linkedAdmission && linkedAdmission.status === 'active'
-      }
-      // 'pending' and 'approved' requests always show
-      return true
-    })
+    .filter(r => r.patient_id === patient.id && r.status !== 'cancelled' && r.status !== 'rejected')
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0] || null
-
-  // C-FIX: Find the most recent discharge from the admissions table
-  // (not admission_requests — we no longer write 'discharged' there).
-  const recentDischarge = admissions
-    .filter(a => a.patient_id === patient.id && a.status === 'discharged')
-    .sort((a, b) => new Date(b.discharge_date || b.updated_at || b.created_at) - new Date(a.discharge_date || a.updated_at || a.created_at))[0] || null
-
-  // Quick-access "Discharge" button. Host pages that render this profile
-  // can pass an `onDischarge(patient)` callback to open their own
-  // discharge UI inline. When no callback is passed (e.g. the profile is
-  // opened from Nursing / HMO / ANC / Delivery / OT), we fall back to a
-  // sessionStorage handoff: write the patient id, navigate to the
-  // dashboard, and the Discharge module picks it up on mount to open the
-  // discharge editor. This keeps the button visible from EVERY host page
-  // for an admitted patient, matching the "Send to Pharmacy" /
-  // "Create Portal Account" buttons that always show.
-  function handleDischarge(thePatient){
-    if (onDischarge) { onDischarge(thePatient); return }
-    try {
-      sessionStorage.setItem('gmedhub-pending-discharge', JSON.stringify({
-        patientId: thePatient.id, ts: Date.now(),
-      }))
-    } catch { /* sessionStorage may be unavailable — ignore */ }
-    if (onClose) onClose()
-    window.location.assign('/dashboard')
-  }
-
-  // Send this patient's take-home drugs (from the active discharge) to the
-  // Pharmacy queue using the SAME pattern as the "Send to Pharmacy" modal:
-  // one pharmacy_request row, plain-text, with priority. We deliberately
-  // do NOT create billable_charges here — the discharge screen no longer
-  // auto-pushes take-home drugs to Billing, and the nurse controls when
-  // (and whether) to send them from the patient profile.
-  async function sendTakeHomeToPharmacy(){
-    if (!activeDischarge) { showToast('No active discharge found for this patient.'); return }
-    if (takeHomeDrugs.length === 0) { showToast('No take-home drugs recorded for this discharge.'); return }
-    const lines = takeHomeDrugs.map(d => {
-      const name = `${d.drug || 'Unknown drug'}${d.dosage ? ` ${d.dosage}` : ''}`
-      const qty = d.quantity ? ` ×${d.quantity}` : ''
-      const sig = d.instructions ? ` — ${d.instructions}` : ''
-      return `• ${name}${qty}${sig}`
-    })
-    const text = `Take-home drugs on discharge (Discharge #${String(activeDischarge.id).slice(0, 8)}):\n${lines.join('\n')}`
-    if (!window.confirm(`Send ${takeHomeDrugs.length} take-home drug(s) to the Pharmacy queue?\n\nThis creates a pharmacy request (routine priority) — it does NOT add charges to Billing.`)) return
-    try {
-      await addPharmacyRequest({
-        hospital_id: hospital.id,
-        patient_id: patient.id,
-        patient_name: patient.full_name,
-        request_text: text,
-        priority: 'routine',
-        status: 'pending',
-        requested_by: profile?.id || null,
-        requested_by_name: profile?.full_name || null,
-      })
-      writeAudit({
-        hospitalId: hospital?.id, actor: profile,
-        action: 'discharge.take_home_drugs_sent_from_profile',
-        entityType: 'discharge_request', entityId: activeDischarge.id,
-        patientId: patient.id,
-        summary: `Sent ${takeHomeDrugs.length} take-home drug(s) for ${patient.full_name} to Pharmacy from the patient profile`,
-        metadata: { discharge_id: activeDischarge.id, drug_count: takeHomeDrugs.length },
-      })
-      showToast(`${takeHomeDrugs.length} take-home drug(s) sent to Pharmacy.`)
-    } catch (err) {
-      showToast(`Could not send to pharmacy: ${err.message || err}`)
-    }
-  }
 
   function findPharmacyMatch(drugName){
     if (!drugName) return null
@@ -743,23 +311,13 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
               )}
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-              {patient.hospital_number ? `MRN: ${patient.hospital_number}` : ''}{patient.hospital_number && (patient.age || patient.gender) ? ' · ' : ''}{patient.age ? `${patient.age} yrs` : ''}{patient.gender ? ` · ${patient.gender}` : ''}
+              {patient.age ? `${patient.age} yrs` : ''}{patient.gender ? ` · ${patient.gender}` : ''}{patient.hospital_number ? ` · #${patient.hospital_number}` : ''}
               {folderExpiry && ` · Registered ${new Date(patient.created_at).toLocaleDateString('en-NG')}`}
               {folderExpiry && ` · Expires ${folderExpiry.expiresAt.toLocaleDateString('en-NG')}`}
               {patient.folder_renewal_count > 0 && ` · Renewed ${patient.folder_renewal_count}×`}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {activeAdmissionRequest && (
-              <button
-                className="btn btn-primary"
-                style={{ width: 'auto', padding: '6px 12px', fontSize: 11.5, background: 'var(--teal)', color: '#fff' }}
-                onClick={() => handleDischarge(patient)}
-                title="Open the Discharge workflow for this admitted patient"
-              >
-                Discharge
-              </button>
-            )}
             <button
               className="btn btn-primary"
               style={{ width: 'auto', padding: '6px 12px', fontSize: 11.5, background: 'var(--violet)', color: '#fff' }}
@@ -767,20 +325,6 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
               title="Send a medication request to Pharmacy"
             >
               Send to Pharmacy
-            </button>
-            <button
-              className="btn btn-primary"
-              style={{ width: 'auto', padding: '6px 12px', fontSize: 11.5, background: 'var(--blue)', color: '#fff' }}
-              onClick={() => {
-                setPortalError('')
-                setPortalSuccess('')
-                setPortalEmail(patient?.email || '')
-                setPortalPassword('')
-                setShowPortalModal(true)
-              }}
-              title="Create a Patient Portal account for this patient"
-            >
-              Create Portal Account
             </button>
             <button
               onClick={onClose}
@@ -867,7 +411,7 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
 
         <div className="thin-scroll" style={{ padding: 20, overflowY: 'auto', flex: 1 }}>
           {tab === 'Overview' && (
-            <OverviewTab patient={patient} latestConsultation={history[0]} activePrescriptions={activePrescriptions} outstandingBalance={outstandingBalance} walletBalance={walletBalance} admissionRequest={activeAdmissionRequest} takeHomeDrugs={takeHomeDrugs} onSendTakeHome={sendTakeHomeToPharmacy} />
+            <OverviewTab patient={patient} latestConsultation={history[0]} activePrescriptions={activePrescriptions} outstandingBalance={outstandingBalance} admissionRequest={activeAdmissionRequest} />
           )}
           {tab === 'Vitals' && (
             <VitalsTab
@@ -885,8 +429,10 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
             <HistoryTab
               history={history}
               prescriptions={patientPrescriptions}
-              labOrders={labOrders.filter(lo => lo.patient_id === patient?.id || lo.patient_name === patient?.full_name)}
-              labTests={labTests.filter(lt => lt.patient_id === patient?.id || lt.patient_name === patient?.full_name)}
+              labOrders={[
+                ...labOrders.filter(lo => lo.patient_id === patient?.id || lo.patient_name === patient?.full_name),
+                ...labTests.filter(lt => lt.patient_id === patient?.id || lt.patient_name === patient?.full_name)
+              ]}
               patientId={patient?.id}
               patient={patient}
               invoices={invoices.filter(inv => inv.patient_id === patient?.id || inv.patient_name === patient?.full_name)}
@@ -901,7 +447,7 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
               timezone={timezone}
             />
           )}
-          {tab === 'Items Given' && <ItemsGivenTab records={patientStockRecords} onUndispense={handleUndispense} canUndispense={canUndispense} />}
+          {tab === 'Items Given' && <ItemsGivenTab records={patientStockRecords} />}
           {tab === 'Prescriptions' && <PrescriptionsTab prescriptions={patientPrescriptions} />}
           {tab === 'Drug Chart' && (
             <MedicationChart
@@ -917,7 +463,6 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
               updatePatient={updatePatient}
               showToast={showToast}
               prescriptions={patientPrescriptions}
-              medicationAdministrations={patientMedicationAdministrations}
             />
           )}
           {tab === 'Pharmacy' && (
@@ -941,7 +486,7 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
             />
           )}
           {tab === 'Edit Info' && (
-            <EditInfoTab patient={patient} updatePatient={updatePatient} showToast={showToast} profile={profile} hospital={hospital} />
+            <EditInfoTab patient={patient} updatePatient={updatePatient} showToast={showToast} />
           )}
         </div>
 
@@ -1050,160 +595,6 @@ export default function PatientProfile({ patientId, patient: initialPatient, onC
             </div>
           </div>
         )}
-
-        {/* ---- Create Portal Account modal ---- */}
-        {showPortalModal && patient && (
-          <div className="dash-modal-backdrop" style={{ zIndex: 80 }} onClick={e => { if (e.target === e.currentTarget) setShowPortalModal(false) }}>
-            <div className="card dash-modal" style={{ maxWidth: 440 }} onClick={e => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: 14 }}>
-                <div>
-                  <div className="dash-modal-title" style={{ paddingBottom: 0 }}>Create Portal Account</div>
-                  <div style={{ fontSize: 12, color: 'var(--blue)', fontWeight: 700, marginTop: 2 }}>For {patient.full_name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>MRN: {patient.hospital_number || '—'}</div>
-                </div>
-                <button className="dash-icon-btn" onClick={() => setShowPortalModal(false)} aria-label="Close"><AppIcon name="close" size={18} /></button>
-              </div>
-              <div className="dash-modal-body">
-                {portalError && <div className="error-box" role="alert" style={{ marginBottom: 12 }}>{portalError}</div>}
-                {portalSuccess && (
-                  <div style={{ marginBottom: 12, padding: '12px 14px', borderRadius: 8, background: 'rgba(24,217,155,0.08)', border: '1px solid var(--mint-border)', fontSize: 12.5, color: 'var(--mint)' }}>
-                    ✅ {portalSuccess}
-                  </div>
-                )}
-                <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14, lineHeight: 1.5 }}>
-                  This creates a login account the patient can use on the Patient Portal app.
-                  The patient logs in with their <b>Full Name</b>, <b>Hospital</b>, <b>Hospital Number (MRN)</b>, and the password you set below — they do NOT need to remember the email.
-                </p>
-                <form id="portal-form" onSubmit={async (e) => {
-                  e.preventDefault()
-                  setPortalError(''); setPortalSuccess('')
-                  if (!portalEmail.trim()) { setPortalError('Email is required.'); return }
-                  if (!portalPassword || portalPassword.length < 6) { setPortalError('Password must be at least 6 characters.'); return }
-                  setPortalSaving(true)
-                  try {
-                    // ---------------------------------------------------------------
-                    // Create the portal account via the create-portal-account
-                    // Edge Function (server-side).
-                    //
-                    // WHY NOT supabase.auth.signUp()?
-                    //   signUp() creates the user AND replaces the current
-                    //   browser session with the new user's session — so the
-                    //   staff member gets logged out (their profiles row is
-                    //   no longer found for the new auth.uid).
-                    //
-                    //   The Edge Function uses the SERVICE ROLE KEY (server-
-                    //   side only, never exposed to the browser) to call
-                    //   supabase.auth.admin.createUser(), which creates the
-                    //   user WITHOUT touching the caller's session.
-                    //
-                    // The Edge Function also:
-                    //   - Verifies the caller's JWT (only authenticated staff
-                    //     can call it)
-                    //   - Verifies the caller's role is in the allowed list
-                    //   - Verifies the patient belongs to the caller's
-                    //     hospital (multi-tenant isolation)
-                    //   - Checks for an existing patient_users link
-                    //   - Checks for an existing auth user with the same email
-                    //   - Creates the auth user with email_confirm: true
-                    //     (skips email-confirmation flow)
-                    //   - Inserts the patient_users row with patient_name +
-                    //     mrn so lookup_portal_email can resolve them later
-                    //   - Rolls back the auth user if the link insert fails
-                    // ---------------------------------------------------------------
-                    const { data: fnData, error: fnError } = await supabase.functions.invoke(
-                      'create-portal-account',
-                      {
-                        body: {
-                          email: portalEmail.trim(),
-                          password: portalPassword,
-                          patient_id: patient.id,
-                          hospital_id: patient.hospital_id,
-                          patient_name: patient.full_name,
-                          mrn: patient.hospital_number || null,
-                        },
-                      }
-                    )
-
-                    if (fnError) {
-                      setPortalError(fnError.message || 'Edge Function call failed.')
-                      setPortalSaving(false)
-                      return
-                    }
-
-                    if (fnData?.error) {
-                      setPortalError(fnData.error || 'Could not create portal account.')
-                      setPortalSaving(false)
-                      return
-                    }
-
-                    if (!fnData?.user_id) {
-                      setPortalError('Account creation returned no user ID. Please try again.')
-                      setPortalSaving(false)
-                      return
-                    }
-
-                    // Step 2: Audit
-                    writeAudit({
-                      hospitalId: hospital?.id, actor: profile,
-                      action: 'patient.portal_account_created',
-                      entityType: 'patient', entityId: patient.id,
-                      patientId: patient.id,
-                      summary: `Created portal account for ${patient.full_name} (${patient.hospital_number || 'no MRN'}) — email: ${portalEmail.trim()}`,
-                      metadata: {
-                        patient_id: patient.id,
-                        hospital_number: patient.hospital_number,
-                        portal_email: portalEmail.trim(),
-                        auth_user_id: fnData.user_id,
-                        created_via: 'edge-function',
-                      },
-                    })
-
-                    setPortalSuccess(`Portal account created! Patient should log in with their Full Name, Hospital, Hospital Number (${patient.hospital_number || '—'}), and the password you set. They do NOT need their email to log in.`)
-                    setPortalEmail(''); setPortalPassword('')
-                  } catch (err) {
-                    setPortalError(err.message || 'Could not create portal account.')
-                  } finally {
-                    setPortalSaving(false)
-                  }
-                }}>
-                  <div className="field">
-                    <label>Email Address *</label>
-                    <input
-                      type="email"
-                      value={portalEmail}
-                      onChange={e => setPortalEmail(e.target.value)}
-                      placeholder="patient@email.com"
-                      autoFocus
-                      required
-                      style={{ width: '100%' }}
-                    />
-                    <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-                      Pre-filled from patient record. Change if needed.
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label>Temporary Password *</label>
-                    <input
-                      type="text"
-                      value={portalPassword}
-                      onChange={e => setPortalPassword(e.target.value)}
-                      placeholder="e.g. patient123"
-                      required
-                      style={{ width: '100%', fontFamily: 'var(--font-mono, monospace)' }}
-                    />
-                    <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-                      Minimum 6 characters. Patient can change this after logging in.
-                    </div>
-                  </div>
-                </form>
-              </div>
-              <div className="dash-modal-actions">
-                <button type="button" className="btn btn-ghost" onClick={() => setShowPortalModal(false)} disabled={portalSaving}>Close</button>
-                <button type="submit" form="portal-form" className="btn btn-primary" disabled={portalSaving}>{portalSaving ? 'Creating…' : 'Create Account'}</button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )
@@ -1233,11 +624,6 @@ const ADMISSION_STATUS_MAP = {
   pending: { heading: 'ADMISSION RECOMMENDED', label: 'Awaiting Admission', color: 'var(--gold)' },
   approved: { heading: 'ADMISSION APPROVED', label: 'Admission Approved', color: 'var(--teal)' },
   converted: { heading: 'CURRENTLY ADMITTED', label: 'Currently Admitted', color: 'var(--teal)' },
-  // NEW: when the patient has been discharged, the activeAdmissionRequest
-  // filter will exclude this row, so the AdmissionStatusCard returns null
-  // and the card disappears. The map entry is here for safety in case
-  // any code path passes a 'discharged' request to AdmissionStatusCard.
-  discharged: { heading: 'RECENTLY DISCHARGED', label: 'Discharged', color: 'var(--muted)' },
 }
 
 function AdmissionStatusCard({ request }){
@@ -1270,45 +656,11 @@ function AdmissionStatusCard({ request }){
   )
 }
 
-function OverviewTab({ patient, latestConsultation, activePrescriptions, outstandingBalance, walletBalance, admissionRequest, takeHomeDrugs = [], onSendTakeHome }){
+function OverviewTab({ patient, latestConsultation, activePrescriptions, outstandingBalance, admissionRequest }){
   return (
     <div>
       <AdmissionStatusCard request={admissionRequest} />
-
-      {/* ---- Take-home drugs recorded during discharge ----
-          These are NOT auto-sent to Pharmacy/Billing from the discharge
-          screen. They sit here as a plain list so the nurse can review
-          them on the profile and send them to the Pharmacy queue when
-          ready (uses the same pharmacy_request pattern as the header
-          "Send to Pharmacy" button). */}
-      {takeHomeDrugs.length > 0 && (
-        <div className="dash-panel" style={{ marginTop: 14, marginBottom: 14, padding: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-            <h3 style={{ margin: 0, fontSize: 13.5 }}>Take-Home Drugs (Discharge)</h3>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ width: 'auto', padding: '5px 12px', fontSize: 11.5, borderColor: 'var(--violet)', color: 'var(--violet)' }}
-              onClick={onSendTakeHome}
-              title="Send these take-home drugs to the Pharmacy queue"
-            >
-              Send {takeHomeDrugs.length} to Pharmacy →
-            </button>
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
-            Recorded by the doctor on discharge. They are not charged or dispensed automatically — send them to Pharmacy from here when ready.
-          </div>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.7 }}>
-            {takeHomeDrugs.map((d, i) => (
-              <li key={i}>
-                <strong>{d.drug || 'Unknown drug'}</strong>{d.dosage ? ` ${d.dosage}` : ''}{d.quantity ? ` ×${d.quantity}` : ''}{d.instructions ? ` — ${d.instructions}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 20 }}>
-        {detailRow('Hospital No. (MRN)', patient.hospital_number)}
         {detailRow('Registered', patient.created_at ? new Date(patient.created_at).toLocaleString() : null)}
         {detailRow('Gender', patient.gender)}
         {detailRow('Date of Birth', patient.date_of_birth ? new Date(patient.date_of_birth).toLocaleDateString() : null)}
@@ -1331,52 +683,22 @@ function OverviewTab({ patient, latestConsultation, activePrescriptions, outstan
         {detailRow('Next of Kin Address', patient.next_of_kin_address)}
         {patient.category === 'anc' && detailRow('ANC — LMP', patient.anc_lmp ? new Date(patient.anc_lmp).toLocaleDateString() : null)}
         {patient.category === 'anc' && detailRow('ANC — EDD', patient.anc_edd ? new Date(patient.anc_edd).toLocaleDateString() : null)}
-        {/* Delivery status — auto-set by the Delivery module when a delivery
-            is recorded. Replaces the original "EDD" line with a clear
-            "Delivered on <date>" / "Miscarried on <date>" once the
-            patient's pregnancy has ended. */}
-        {patient.category === 'anc' && patient.anc_delivery_status === 'delivered' && detailRow(
-          'ANC — Delivery',
-          patient.anc_delivery_date
-            ? `Delivered on ${new Date(patient.anc_delivery_date).toLocaleDateString()}`
-            : 'Delivered (date not recorded)'
-        )}
-        {patient.category === 'anc' && patient.anc_delivery_status === 'miscarried' && detailRow(
-          'ANC — Delivery',
-          patient.anc_delivery_date
-            ? `Miscarried on ${new Date(patient.anc_delivery_date).toLocaleDateString()}`
-            : 'Miscarried (date not recorded)'
-        )}
         {patient.category === 'anc' && detailRow('ANC — Indication', patient.anc_indication)}
         {patient.category === 'anc' && detailRow('ANC — Husband', patient.anc_husband_name)}
         {detailRow('Queue Status', patient.queue_status ? patient.queue_status.replace('_', ' ') : 'Not in queue')}
         {detailRow('Patient Status', patient.status === 'stable' ? 'Stable' : 'In Review')}
       </div>
-      {/* Three financial stat cards: wallet balance, outstanding balance,
-          and active prescriptions. Wallet balance updates LIVE the moment
-          a cashier auto-deducts from it (via the useRealtimeAlert hooks
-          on patient_wallets + patient_wallet_transactions), so when a
-          patient's wallet is fully used it visibly drops to ₦0 here —
-          matching what just happened at the billing desk. */}
-      <div className="dash-stats" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 20 }}>
+      <div className="dash-stats" style={{ gridTemplateColumns: 'repeat(2, 1fr)', marginBottom: 20 }}>
         <div className="dash-stat-card">
           <div>
-            <div className="dash-stat-label">Wallet Balance</div>
-            <div className="dash-stat-value" style={{ color: walletBalance > 0 ? 'var(--teal)' : 'var(--muted)' }}>
-              ₦{walletBalance.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
+            <div className="dash-stat-label">Active Prescriptions</div>
+            <div className="dash-stat-value">{activePrescriptions.length}</div>
           </div>
         </div>
         <div className="dash-stat-card">
           <div>
             <div className="dash-stat-label">Outstanding Balance</div>
             <div className="dash-stat-value" style={{ color: outstandingBalance > 0 ? 'var(--gold)' : undefined }}>₦{outstandingBalance.toLocaleString()}</div>
-          </div>
-        </div>
-        <div className="dash-stat-card">
-          <div>
-            <div className="dash-stat-label">Active Prescriptions</div>
-            <div className="dash-stat-value">{activePrescriptions.length}</div>
           </div>
         </div>
       </div>
@@ -1395,7 +717,7 @@ function OverviewTab({ patient, latestConsultation, activePrescriptions, outstan
   )
 }
 
-function HistoryTab({ history, prescriptions = [], labOrders = [], labTests = [], patientId, patient, invoices = [], payments = [], radiologyScans = [], appointments = [], stockRecords = [], creditNotes = [], timezone }){
+function HistoryTab({ history, prescriptions = [], labOrders = [], patientId, patient, invoices = [], payments = [], radiologyScans = [], appointments = [], stockRecords = [], creditNotes = [], timezone }){
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(10)
   const [searchQuery, setSearchQuery] = useState('')
@@ -1463,33 +785,6 @@ function HistoryTab({ history, prescriptions = [], labOrders = [], labTests = []
         title: lo.test_name || lo.test_type || 'Lab test',
         summary: `Status: ${lo.status || 'pending'}${lo.urgency ? ` · ${lo.urgency}` : ''}${lo.result_value ? ` · Result: ${lo.result_value}` : ''}`,
         details: { labOrder: lo },
-      })
-    })
-
-    // 3b. Lab tests (the actual completed results). lab_orders only
-    // ever holds the doctor's REQUEST; the lab_tests table holds the
-    // completed result row (status 'completed', result_value, verified_by,
-    // completed_at). Without this block, the History tab never shows
-    // finished lab results — that's the bug we're fixing.
-    // Each lab_test gets its own timeline entry so a doctor can see
-    // both the request and the result. We DON'T deduplicate against
-    // lab_orders here because the two tables are linked by test_name +
-    // patient + approximate date, not by a foreign key, and forcing a
-    // match would risk hiding real results.
-    labTests.forEach(lt => {
-      events.push({
-        id: `labtest-${lt.id}`,
-        date: lt.completed_at || lt.requested_at || lt.created_at,
-        type: 'lab',
-        typeLabel: lt.status === 'completed' ? 'Lab Result' : 'Lab Test',
-        color: 'var(--violet)',
-        bg: 'rgba(118,87,232,0.10)',
-        title: lt.test_name || 'Lab test',
-        summary: `Status: ${lt.status || 'pending'}` +
-                 `${lt.result ? ` · Result: ${lt.result}` : ''}` +
-                 `${lt.result_value ? ` · ${lt.result_value}` : ''}` +
-                 `${lt.verified_by ? ` · Verified by ${lt.verified_by}` : ''}`,
-        details: { labTest: lt },
       })
     })
 
@@ -1853,15 +1148,10 @@ function ConsultationDetails({ encounter, prescriptions, labOrders }) {
 }
 
 // NEW COMPONENT: Items Given Tab
-function ItemsGivenTab({ records, onUndispense, canUndispense }){
+function ItemsGivenTab({ records }){
   if (records.length === 0) return <div style={{ color: 'var(--muted)', fontSize: 13 }}>No items or drugs have been dispensed to this patient yet.</div>
-
-  // Only count active (non-reversed) dispenses toward the running total.
-  // Reversed dispenses stay in the list (for history) but don't inflate
-  // the "Total Value" the patient is being charged.
-  const totalCost = records
-    .filter(r => !r.reversed)
-    .reduce((sum, r) => sum + Number(r.total_price || 0), 0)
+  
+  const totalCost = records.reduce((sum, r) => sum + Number(r.total_price || 0), 0)
 
   return (
     <div>
@@ -1871,48 +1161,18 @@ function ItemsGivenTab({ records, onUndispense, canUndispense }){
       </div>
 
       <ul className="dash-legend">
-        {records.map(r => {
-          const isReversed = !!r.reversed
-          return (
-            <li key={r.id} style={{
-              flexDirection: 'column', alignItems: 'flex-start', gap: 4,
-              padding: '10px 0', borderBottom: '1px solid var(--line-soft)',
-              opacity: isReversed ? 0.55 : 1,
-              textDecoration: isReversed ? 'line-through' : 'none',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-                <strong>{r.item_name}</strong>
-                <span style={{ fontWeight: 700, color: 'var(--gold)' }}>₦{Number(r.total_price || 0).toLocaleString()}</span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-                <span>Qty: {r.quantity_used}</span>
-                <span>{new Date(r.created_at).toLocaleString()}</span>
-              </div>
-              {isReversed && (
-                <div style={{ fontSize: 11.5, color: 'var(--danger)', marginTop: 4, fontStyle: 'italic' }}>
-                  ⤺ Reversed{r.reversed_at ? ` on ${new Date(r.reversed_at).toLocaleString()}` : ''}
-                  {r.reversed_reason ? ` — ${r.reversed_reason}` : ''}
-                </div>
-              )}
-              {!isReversed && canUndispense && typeof onUndispense === 'function' && (
-                <div style={{ marginTop: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    style={{
-                      width: 'auto', fontSize: 11, padding: '4px 10px',
-                      color: 'var(--danger)', borderColor: 'var(--danger)',
-                    }}
-                    onClick={() => onUndispense(r)}
-                    title="Return this item to stock and void the linked billable charge"
-                  >
-                    Reverse dispense
-                  </button>
-                </div>
-              )}
-            </li>
-          )
-        })}
+        {records.map(r => (
+          <li key={r.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4, padding: '10px 0', borderBottom: '1px solid var(--line-soft)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+              <strong>{r.item_name}</strong>
+              <span style={{ fontWeight: 700, color: 'var(--gold)' }}>₦{Number(r.total_price || 0).toLocaleString()}</span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+              <span>Qty: {r.quantity_used}</span>
+              <span>{new Date(r.created_at).toLocaleString()}</span>
+            </div>
+          </li>
+        ))}
       </ul>
     </div>
   )
@@ -1974,11 +1234,6 @@ function BillingTab({ patient, invoices, outstandingBalance, profile, addInvoice
   const [amount, setAmount] = useState('')
   const [saving, setSaving] = useState(false)
 
-  // B1-2A: Only admin, billing, front_desk and owner can create charges
-  // or change invoice status. CMD, doctors, pharmacists, lab and staff
-  // can VIEW invoices but cannot write.
-  const canManageBilling = profile && ['admin', 'billing', 'front_desk', 'owner'].includes(profile.role)
-
   async function handleAddCharge(e){
     e.preventDefault()
     const parsedAmount = parseFloat(amount)
@@ -2016,9 +1271,9 @@ function BillingTab({ patient, invoices, outstandingBalance, profile, addInvoice
       </div>
 
       <form onSubmit={handleAddCharge} style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
-        <input value={description} onChange={e => setDescription(e.target.value)} placeholder="Description" style={{ flex: 2 }} disabled={!canManageBilling} />
-        <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="Amount" type="number" style={{ flex: 1 }} disabled={!canManageBilling} />
-        <button type="submit" className="btn btn-primary" style={{ width: 'auto', padding: '0 16px' }} disabled={saving || !canManageBilling}>Add</button>
+        <input value={description} onChange={e => setDescription(e.target.value)} placeholder="Description" style={{ flex: 2 }} />
+        <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="Amount" type="number" style={{ flex: 1 }} />
+        <button type="submit" className="btn btn-primary" style={{ width: 'auto', padding: '0 16px' }} disabled={saving}>Add</button>
       </form>
 
       {invoices.length === 0 ? (
@@ -2032,10 +1287,10 @@ function BillingTab({ patient, invoices, outstandingBalance, profile, addInvoice
                 {inv.description || 'Charge'}
               </span>
               <span
-                onClick={() => canManageBilling && toggleStatus(inv)}
+                onClick={() => toggleStatus(inv)}
                 className="dash-legend-val"
-                style={{ cursor: canManageBilling ? 'pointer' : 'default', color: inv.status === 'paid' ? 'var(--teal)' : 'var(--gold)', fontWeight: 700 }}
-                title={canManageBilling ? 'Tap to toggle paid/unpaid' : 'View only — billing staff required to change status'}
+                style={{ cursor: 'pointer', color: inv.status === 'paid' ? 'var(--teal)' : 'var(--gold)', fontWeight: 700 }}
+                title="Tap to toggle paid/unpaid"
               >
                 ₦{Number(inv.amount).toLocaleString()} · {inv.status}
               </span>
@@ -2250,178 +1505,43 @@ function StatementTab({ patient, invoices, payments, creditNotes, deposits, hosp
   )
 }
 
-// =====================================================================
-// EditInfoTab — full patient demographics editor.
-// ---------------------------------------------------------------------
-// Mirrors the Reception registration form (Reception.jsx) field-for-
-// field, so editing a patient from their profile exposes the SAME
-// controls Reception uses (controlled <select> dropdowns for blood
-// group / genotype / marital status / religion / state of origin /
-// nationality, conditional ANC + HMO sections, next-of-kin block).
-//
-// Reception writes ~33 fields; the previous EditInfoTab only exposed
-// 10 of them (full_name, age, gender, phone, status, blood_group,
-// genotype, emergency_contact_name, emergency_contact_phone, address),
-// using free-text inputs for blood group and genotype (so a typo
-// like "0+" instead of "O+" was possible). This new version exposes
-// every editable patient attribute and uses the shared option arrays
-// from lib/patientFormConstants.js so the validation matches Reception.
-//
-// updatePatient accepts a PARTIAL payload (useOfflineTable.updateRecord
-// spreads ...existing first), so we only send fields the user actually
-// touched — but we still send every form field so an explicit clear
-// (e.g. removing a phone number) is persisted as null.
-// =====================================================================
-function EditInfoTab({ patient, updatePatient, showToast, profile, hospital }) {
+function EditInfoTab({ patient, updatePatient, showToast }){
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     setForm({
-      // Biodata
-      surname: patient.surname || '',
-      other_names: patient.other_names || '',
-      phone: patient.phone || '',
-      email: patient.email || '',
-      gender: patient.gender || '',
-      marital_status: patient.marital_status || '',
-      date_of_birth: patient.date_of_birth || '',
+      full_name: patient.full_name || '',
       age: patient.age ?? '',
+      gender: patient.gender || '',
+      phone: patient.phone || '',
       blood_group: patient.blood_group || '',
       genotype: patient.genotype || '',
-      nationality: patient.nationality || '',
-      state_of_origin: patient.state_of_origin || '',
-      occupation: patient.occupation || '',
-      religion: patient.religion || '',
-      category: patient.category || 'personal',
+      emergency_contact_name: patient.emergency_contact_name || '',
+      emergency_contact_phone: patient.emergency_contact_phone || '',
       address: patient.address || '',
       status: patient.status || 'stable',
-
-      // Next of kin
-      emergency_contact_name: patient.emergency_contact_name || '',
-      next_of_kin_relationship: patient.next_of_kin_relationship || '',
-      emergency_contact_phone: patient.emergency_contact_phone || '',
-      next_of_kin_address: patient.next_of_kin_address || '',
-
-      // ANC (only relevant when category === 'anc')
-      anc_special_point: patient.anc_special_point || '',
-      anc_date_of_booking: patient.anc_date_of_booking || '',
-      anc_indication: patient.anc_indication || '',
-      anc_lmp: patient.anc_lmp || '',
-      anc_edd: patient.anc_edd || '',
-      anc_husband_name: patient.anc_husband_name || '',
-      anc_husband_occupation: patient.anc_husband_occupation || '',
-      anc_employer: patient.anc_employer || '',
-
-      // HMO (only relevant when category === 'hmo')
-      hmo_provider: patient.hmo_provider || '',
-      hmo_id_code: patient.hmo_id_code || '',
-      hmo_plan: patient.hmo_plan || '',
-      hmo_number: patient.hmo_number || '',
-      hmo_coverage_percent: patient.hmo_coverage_percent || '',
-      hmo_authorization_code: patient.hmo_authorization_code || '',
-      hmo_authorization_date: patient.hmo_authorization_date || '',
-      hmo_authorization_expires: patient.hmo_authorization_expires || '',
     })
   }, [patient.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!form) return null
 
-  const set = (key, value) => setForm(f => ({ ...f, [key]: value }))
-
-  // When the user changes the DOB, recompute the age automatically —
-  // same behaviour as Reception's handleDobChange.
-  function handleDobChange(value) {
-    setForm(f => ({
-      ...f,
-      date_of_birth: value,
-      age: calculateAgeFromDob(value),
-    }))
-  }
-
-  // When the user changes the LMP, recompute the EDD — same as
-  // Reception's handleLmpChange.
-  function handleLmpChange(value) {
-    setForm(f => ({
-      ...f,
-      anc_lmp: value,
-      anc_edd: calculateEddFromLmp(value),
-    }))
-  }
-
-  async function handleSave(e) {
+  async function handleSave(e){
     e.preventDefault()
     setSaving(true)
     try {
-      // Compose full_name from surname + other_names so the patient
-      // list / search keeps working with the existing single-name
-      // field. If only surname was filled in, fall back to that.
-      const surname = String(form.surname || '').trim()
-      const otherNames = String(form.other_names || '').trim()
-      const fullName = `${surname} ${otherNames}`.trim() || surname
-
-      // When the category is switched AWAY from 'anc' or 'hmo', null
-      // out the now-irrelevant fields so stale ANC/HMO data doesn't
-      // linger on the patient record. Mirrors Reception's behaviour
-      // (it writes null for ANC fields when category !== 'anc').
-      const isAnc = form.category === 'anc'
-      const isHmo = form.category === 'hmo'
-
       await updatePatient(patient.id, {
-        full_name: fullName,
-        surname: surname || null,
-        other_names: otherNames || null,
-        phone: form.phone || null,
-        email: form.email || null,
-        gender: form.gender || null,
-        marital_status: form.marital_status || null,
-        date_of_birth: form.date_of_birth || null,
+        full_name: form.full_name,
         age: form.age === '' ? null : parseInt(form.age, 10),
+        gender: form.gender || null,
+        phone: form.phone || null,
         blood_group: form.blood_group || null,
         genotype: form.genotype || null,
-        nationality: form.nationality || null,
-        state_of_origin: form.state_of_origin || null,
-        occupation: form.occupation || null,
-        religion: form.religion || null,
-        category: form.category,
+        emergency_contact_name: form.emergency_contact_name || null,
+        emergency_contact_phone: form.emergency_contact_phone || null,
         address: form.address || null,
         status: form.status,
-
-        emergency_contact_name: form.emergency_contact_name || null,
-        next_of_kin_relationship: form.next_of_kin_relationship || null,
-        emergency_contact_phone: form.emergency_contact_phone || null,
-        next_of_kin_address: form.next_of_kin_address || null,
-
-        anc_special_point: isAnc ? (form.anc_special_point || null) : null,
-        anc_date_of_booking: isAnc ? (form.anc_date_of_booking || null) : null,
-        anc_indication: isAnc ? (form.anc_indication || null) : null,
-        anc_lmp: isAnc ? (form.anc_lmp || null) : null,
-        anc_edd: isAnc ? (form.anc_edd || null) : null,
-        anc_husband_name: isAnc ? (form.anc_husband_name || null) : null,
-        anc_husband_occupation: isAnc ? (form.anc_husband_occupation || null) : null,
-        anc_employer: isAnc ? (form.anc_employer || null) : null,
-
-        hmo_provider: isHmo ? (form.hmo_provider || null) : null,
-        hmo_id_code: isHmo ? (form.hmo_id_code || null) : null,
-        hmo_plan: isHmo ? (form.hmo_plan || null) : null,
-        hmo_number: isHmo ? (form.hmo_number || null) : null,
-        hmo_coverage_percent: isHmo ? (form.hmo_coverage_percent === '' ? null : Number(form.hmo_coverage_percent)) : null,
-        hmo_authorization_code: isHmo ? (form.hmo_authorization_code || null) : null,
-        hmo_authorization_date: isHmo ? (form.hmo_authorization_date || null) : null,
-        hmo_authorization_expires: isHmo ? (form.hmo_authorization_expires || null) : null,
       })
-
-      writeAudit({
-        hospitalId: patient.hospital_id || hospital?.id, actor: profile,
-        action: 'patient.update_from_profile',
-        entityType: 'patient', entityId: patient.id,
-        patientId: patient.id,
-        summary: `Updated patient details for ${fullName || patient.full_name} from Patient Profile → Edit Info`,
-        metadata: {
-          changed_category: form.category !== patient.category ? { from: patient.category, to: form.category } : null,
-        },
-      })
-
       showToast('Patient details updated')
     } catch (err) {
       showToast(err.message || 'Could not save changes')
@@ -2432,214 +1552,22 @@ function EditInfoTab({ patient, updatePatient, showToast, profile, hospital }) {
 
   return (
     <form onSubmit={handleSave}>
-      {/* -------- Patient Biodata -------- */}
-      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, margin: '6px 0 10px' }}>Patient Biodata</div>
-      <div className="dash-field-grid">
-        <div className="field">
-          <label>Surname *</label>
-          <input value={form.surname} onChange={e => set('surname', e.target.value)} placeholder="Required" />
-        </div>
-        <div className="field">
-          <label>Other Names *</label>
-          <input value={form.other_names} onChange={e => set('other_names', e.target.value)} placeholder="Required" />
-        </div>
-        <div className="field">
-          <label>Tel</label>
-          <input value={form.phone} onChange={e => set('phone', e.target.value)} placeholder="e.g. 0803 000 0000" />
-        </div>
-        <div className="field">
-          <label>Email</label>
-          <input type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="optional" />
-        </div>
-        <div className="field">
-          <label>Gender</label>
-          <select value={form.gender} onChange={e => set('gender', e.target.value)}>
-            <option value="">—</option>
-            <option value="Male">Male</option>
-            <option value="Female">Female</option>
-          </select>
-        </div>
-        <div className="field">
-          <label>Marital Status</label>
-          <select value={form.marital_status} onChange={e => set('marital_status', e.target.value)}>
-            <option value="">—</option>
-            {MARITAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label>Date of Birth</label>
-          <input type="date" value={form.date_of_birth} max={new Date().toISOString().slice(0, 10)} onChange={e => handleDobChange(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Age (auto)</label>
-          <input type="number" value={form.age} readOnly style={{ background: 'var(--bg-elevated)', color: 'var(--muted)' }} placeholder="auto from DOB" />
-        </div>
-        <div className="field">
-          <label>Blood Group</label>
-          <select value={form.blood_group} onChange={e => set('blood_group', e.target.value)}>
-            <option value="">—</option>
-            {BLOOD_GROUPS.map(b => <option key={b} value={b}>{b}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label>Genotype</label>
-          <select value={form.genotype} onChange={e => set('genotype', e.target.value)}>
-            <option value="">—</option>
-            {GENOTYPES.map(g => <option key={g} value={g}>{g}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label>Nationality</label>
-          <input list="nationality-list" value={form.nationality} onChange={e => set('nationality', e.target.value)} placeholder="Start typing…" />
-          <datalist id="nationality-list">{AFRICAN_COUNTRIES.map(c => <option key={c} value={c} />)}</datalist>
-        </div>
-        <div className="field">
-          <label>State of Origin</label>
-          <select value={form.state_of_origin} onChange={e => set('state_of_origin', e.target.value)}>
-            <option value="">—</option>
-            {NIGERIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label>Occupation</label>
-          <input value={form.occupation} onChange={e => set('occupation', e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Religion</label>
-          <select value={form.religion} onChange={e => set('religion', e.target.value)}>
-            <option value="">—</option>
-            {RELIGIONS.map(r => <option key={r} value={r}>{r}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label>Patient Category</label>
-          <select value={form.category} onChange={e => set('category', e.target.value)}>
-            {PATIENT_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label>Patient Status</label>
-          <select value={form.status} onChange={e => set('status', e.target.value)}>
-            <option value="stable">Stable</option>
-            <option value="review">In Review</option>
-            <option value="critical">Critical</option>
-          </select>
-        </div>
-      </div>
       <div className="field">
-        <label>Home Address</label>
-        <input value={form.address} onChange={e => set('address', e.target.value)} />
+        <label>Full Name</label>
+        <input value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} />
       </div>
-
-      {/* -------- ANC-specific (conditional) -------- */}
-      {form.category === 'anc' && (
-        <>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--violet)', textTransform: 'uppercase', letterSpacing: 1, margin: '22px 0 10px' }}>ANC Specific Details</div>
-          <div className="dash-field-grid">
-            <div className="field">
-              <label>Special Point</label>
-              <input value={form.anc_special_point} onChange={e => set('anc_special_point', e.target.value)} placeholder="e.g. First pregnancy" />
-            </div>
-            <div className="field">
-              <label>Date of Booking</label>
-              <input type="date" value={form.anc_date_of_booking} onChange={e => set('anc_date_of_booking', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Indication for Booking</label>
-              <input value={form.anc_indication} onChange={e => set('anc_indication', e.target.value)} placeholder="e.g. Routine ANC" />
-            </div>
-            <div className="field">
-              <label>Last Menstrual Period (LMP)</label>
-              <input type="date" value={form.anc_lmp} max={new Date().toISOString().slice(0, 10)} onChange={e => handleLmpChange(e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Estimated Date of Delivery (EDD)</label>
-              <input type="date" value={form.anc_edd} readOnly style={{ background: 'var(--bg-elevated)', color: 'var(--muted)' }} placeholder="auto from LMP" />
-            </div>
-            <div className="field">
-              <label>Husband's Name</label>
-              <input value={form.anc_husband_name} onChange={e => set('anc_husband_name', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Husband's Occupation</label>
-              <input value={form.anc_husband_occupation} onChange={e => set('anc_husband_occupation', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Employer</label>
-              <input value={form.anc_employer} onChange={e => set('anc_employer', e.target.value)} />
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* -------- HMO / Insurance (conditional) -------- */}
-      {form.category === 'hmo' && (
-        <>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--blue)', textTransform: 'uppercase', letterSpacing: 1, margin: '22px 0 10px' }}>HMO / Insurance</div>
-          <div className="dash-field-grid">
-            <div className="field">
-              <label>HMO Provider</label>
-              <input value={form.hmo_provider} onChange={e => set('hmo_provider', e.target.value)} placeholder="e.g. NHIS, AXA, etc." />
-            </div>
-            <div className="field">
-              <label>HMO ID / Code</label>
-              <input value={form.hmo_id_code} onChange={e => set('hmo_id_code', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>HMO Plan</label>
-              <input value={form.hmo_plan} onChange={e => set('hmo_plan', e.target.value)} placeholder="e.g. Bronze, Silver, Gold" />
-            </div>
-            <div className="field">
-              <label>Enrollee / Policy No.</label>
-              <input value={form.hmo_number} onChange={e => set('hmo_number', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Coverage %</label>
-              <input type="number" min="0" max="100" value={form.hmo_coverage_percent} onChange={e => set('hmo_coverage_percent', e.target.value)} placeholder="e.g. 80" />
-            </div>
-            <div className="field">
-              <label>Authorization Code</label>
-              <input value={form.hmo_authorization_code} onChange={e => set('hmo_authorization_code', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Authorization Date</label>
-              <input type="date" value={form.hmo_authorization_date ? form.hmo_authorization_date.slice(0, 10) : ''} onChange={e => set('hmo_authorization_date', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Authorization Expires</label>
-              <input type="date" value={form.hmo_authorization_expires ? form.hmo_authorization_expires.slice(0, 10) : ''} onChange={e => set('hmo_authorization_expires', e.target.value)} />
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* -------- Next of Kin -------- */}
-      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, margin: '22px 0 10px' }}>Next of Kin</div>
-      <div className="dash-field-grid">
-        <div className="field">
-          <label>NOK Name</label>
-          <input value={form.emergency_contact_name} onChange={e => set('emergency_contact_name', e.target.value)} />
-        </div>
-        <div className="field">
-          <label>NOK Relationship</label>
-          <input value={form.next_of_kin_relationship} onChange={e => set('next_of_kin_relationship', e.target.value)} placeholder="e.g. Brother, Mother, Spouse" />
-        </div>
-        <div className="field">
-          <label>NOK Phone</label>
-          <input value={form.emergency_contact_phone} onChange={e => set('emergency_contact_phone', e.target.value)} />
-        </div>
-        <div className="field">
-          <label>NOK Address</label>
-          <input value={form.next_of_kin_address} onChange={e => set('next_of_kin_address', e.target.value)} />
-        </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div className="field"><label>Age</label><input type="number" value={form.age} onChange={e => setForm(f => ({ ...f, age: e.target.value }))} /></div>
+        <div className="field"><label>Gender</label><select value={form.gender} onChange={e => setForm(f => ({ ...f, gender: e.target.value }))}><option value="">—</option><option value="Male">Male</option><option value="Female">Female</option></select></div>
+        <div className="field"><label>Phone</label><input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} /></div>
+        <div className="field"><label>Patient Status</label><select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}><option value="stable">Stable</option><option value="review">In Review</option></select></div>
+        <div className="field"><label>Blood Group</label><input value={form.blood_group} onChange={e => setForm(f => ({ ...f, blood_group: e.target.value }))} placeholder="e.g. O+" /></div>
+        <div className="field"><label>Genotype</label><input value={form.genotype} onChange={e => setForm(f => ({ ...f, genotype: e.target.value }))} placeholder="e.g. AA" /></div>
+        <div className="field"><label>Emergency Contact Name</label><input value={form.emergency_contact_name} onChange={e => setForm(f => ({ ...f, emergency_contact_name: e.target.value }))} /></div>
+        <div className="field"><label>Emergency Contact Phone</label><input value={form.emergency_contact_phone} onChange={e => setForm(f => ({ ...f, emergency_contact_phone: e.target.value }))} /></div>
       </div>
-
-      <div style={{ display: 'flex', gap: 10, marginTop: 22, alignItems: 'center' }}>
-        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
-        <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-          Editing patient <strong>{patient.full_name}</strong>{patient.hospital_number ? ` · ${patient.hospital_number}` : ''}
-        </span>
-      </div>
+      <div className="field"><label>Address</label><input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} /></div>
+      <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
     </form>
   )
 }
@@ -2683,22 +1611,11 @@ function VitalsTab({ patient, allVitals, history, profile, hospital, addVitals, 
 
     setSaving(true)
     try {
-      // CRITICAL: status 'waiting' would auto-send this patient to the
-      // DoctorWorkbench queue (DoctorWorkbench.jsx:233 filters on
-      // v.status === 'waiting'). Recording vitals from the Patient
-      // Profile is a HISTORY append, not a triage action — use
-      // 'recorded' so the vitals save to the patient's history
-      // WITHOUT appearing in the doctor's queue.
-      //
-      // If staff wants to send the patient to the doctor, they should
-      // click the "Send to Doctor" button below the vitals table,
-      // which calls handleSendToDoctor() and explicitly sets
-      // status='waiting' + assigned_doctor.
       await addVitals({
         patient_id: patient.id,
         patient_name: patient.full_name,
         ...newVitals,
-        status: 'recorded',
+        status: 'waiting',
         recorded_at: new Date().toISOString(),
         created_by: profile.id,
       })
@@ -2707,45 +1624,16 @@ function VitalsTab({ patient, allVitals, history, profile, hospital, addVitals, 
         action: 'vitals.recorded_from_profile',
         entityType: 'patient_vitals', entityId: null,
         patientId: patient.id,
-        summary: `Vitals recorded for ${patient.full_name} from patient profile (history only — not sent to doctor queue)`,
-        metadata: { ...newVitals, source: 'patient_profile', status: 'recorded' },
+        summary: `Vitals recorded for ${patient.full_name} from patient profile`,
+        metadata: { ...newVitals, source: 'patient_profile' },
       })
-      showToast('Vitals recorded — saved to history only')
+      showToast('Vitals recorded')
       setShowAddModal(false)
       setNewVitals({ temperature: '', blood_pressure: '', pulse_rate: '', respiratory_rate: '', spo2: '', weight: '', height: '', nurse_notes: '', urgency: 'Routine' })
     } catch (err) {
       setFormError(err.message || 'Could not save vitals.')
     } finally {
       setSaving(false)
-    }
-  }
-
-  // ---------------------------------------------------------------
-  // Send to Doctor Queue — explicit action.
-  // Only called when staff clicks the "Send to Doctor" button below
-  // the vitals table. Sets status='waiting' so DoctorWorkbench picks
-  // it up.
-  // ---------------------------------------------------------------
-  async function handleSendToDoctor(vitalsId) {
-    if (!vitalsId) return
-    if (!patient?.id) { showToast('Patient not loaded.'); return }
-    if (!profile?.id) { showToast('Account still loading.'); return }
-    try {
-      await updateVitals(vitalsId, {
-        status: 'waiting',
-        queue_status: 'sent_to_doctor',
-      })
-      writeAudit({
-        hospitalId: hospital?.id, actor: profile,
-        action: 'vitals.sent_to_doctor_from_profile',
-        entityType: 'patient_vitals', entityId: vitalsId,
-        patientId: patient.id,
-        summary: `Vitals for ${patient.full_name} explicitly sent to doctor queue from patient profile`,
-        metadata: { vitals_id: vitalsId, action: 'send_to_doctor' },
-      })
-      showToast(`Sent to doctor queue`)
-    } catch (err) {
-      showToast(err.message || 'Could not send to doctor queue.')
     }
   }
 
@@ -2779,8 +1667,6 @@ function VitalsTab({ patient, allVitals, history, profile, hospital, addVitals, 
                 <th style={{ textAlign: 'left', fontSize: 11, color: 'var(--muted)', padding: '0 12px 12px', textTransform: 'uppercase', letterSpacing: 1 }}>Wt</th>
                 <th style={{ textAlign: 'left', fontSize: 11, color: 'var(--muted)', padding: '0 12px 12px', textTransform: 'uppercase', letterSpacing: 1 }}>Urgency</th>
                 <th style={{ textAlign: 'left', fontSize: 11, color: 'var(--muted)', padding: '0 12px 12px', textTransform: 'uppercase', letterSpacing: 1 }}>Doctor</th>
-                <th style={{ textAlign: 'left', fontSize: 11, color: 'var(--muted)', padding: '0 12px 12px', textTransform: 'uppercase', letterSpacing: 1 }}>Status</th>
-                <th style={{ textAlign: 'right', fontSize: 11, color: 'var(--muted)', padding: '0 12px 12px', textTransform: 'uppercase', letterSpacing: 1 }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -2805,31 +1691,10 @@ function VitalsTab({ patient, allVitals, history, profile, hospital, addVitals, 
                         </span>
                       </td>
                       <td style={{ padding: 12, fontSize: 11.5, color: 'var(--muted)' }}>{v.assigned_doctor || '—'}</td>
-                      <td style={{ padding: 12 }}>
-                        {v.status === 'waiting' ? (
-                          <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: 'rgba(24,217,155,0.18)', color: 'var(--mint)', textTransform: 'uppercase' }}>In Doctor Queue</span>
-                        ) : v.status === 'completed' ? (
-                          <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: 'rgba(0,168,255,0.18)', color: 'var(--blue)', textTransform: 'uppercase' }}>Completed</span>
-                        ) : (
-                          <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: 'rgba(150,150,150,0.18)', color: 'var(--muted)', textTransform: 'uppercase' }}>Recorded</span>
-                        )}
-                      </td>
-                      <td style={{ padding: 12, textAlign: 'right' }}>
-                        {v.status !== 'waiting' && v.status !== 'completed' && (
-                          <button
-                            className="btn btn-ghost"
-                            style={{ width: 'auto', padding: '5px 10px', fontSize: 11, color: 'var(--mint)', borderColor: 'var(--mint-border)' }}
-                            onClick={(e) => { e.stopPropagation(); handleSendToDoctor(v.id) }}
-                            title="Send this vitals record to the doctor's queue"
-                          >
-                            <AppIcon name="send" size={12} /> Send to Doctor
-                          </button>
-                        )}
-                      </td>
                     </tr>
                     {expanded && (
                       <tr key={v.id + '-expanded'} style={{ background: 'var(--bg-elevated)' }}>
-                        <td colSpan={11} style={{ padding: 14 }}>
+                        <td colSpan={9} style={{ padding: 14 }}>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                             {v.chief_complaints && (
                               <div>
