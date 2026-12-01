@@ -21,6 +21,11 @@ export default function PatientProfile({ patientId, onClose }){
   const { records: pharmacyItems, updateRecord: updatePharmacyItem } = useOfflineTable('pharmacy_items', hospital?.id)
   const { records: invoices, addRecord: addInvoice, updateRecord: updateInvoice } = useOfflineTable('invoices', hospital?.id)
   const { records: admissionRequests } = useOfflineTable('admission_requests', hospital?.id)
+  // FIX: Load the admissions table so we can check whether the patient
+  // is CURRENTLY admitted (admissions.status !== 'discharged'). Without
+  // this, a discharged patient's admission_request stays at 'converted'
+  // forever and the profile keeps showing "CURRENTLY ADMITTED".
+  const { records: admissions } = useOfflineTable('admissions', hospital?.id)
   const { records: drugChartEntries, addRecord: addDrugChartEntry, updateRecord: updateDrugChartEntry, deleteRecord: deleteDrugChartEntry } = useOfflineTable('patient_drug_charts', hospital?.id)
 
   // ---- Pharmacy requests (free-text med requests to pharmacy) ----
@@ -262,9 +267,25 @@ export default function PatientProfile({ patientId, onClose }){
     .filter(r => r.patient_id === patient.id || r.patient_name === patient.full_name)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
 
+  // FIX: An admission_request stays at 'converted' even after the
+  // patient is discharged (the discharge flow updates admissions.status
+  // to 'discharged', but never touches admission_requests). So we must
+  // also check the admissions table: if the patient has an active
+  // admission (status !== 'discharged'), they are currently admitted.
+  // If all their admissions are discharged, the card should not show.
+  const activeAdmission = admissions
+    .filter(a => a.patient_id === patient.id && a.status !== 'discharged' && a.status !== 'cancelled')
+    .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0] || null
+
   const activeAdmissionRequest = admissionRequests
     .filter(r => r.patient_id === patient.id && r.status !== 'cancelled' && r.status !== 'rejected')
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0] || null
+
+  // If there is no active admission, suppress the admission request card
+  // even if the request is still 'converted' — the patient has been discharged.
+  const visibleAdmissionRequest = (activeAdmissionRequest && activeAdmissionRequest.status === 'converted' && !activeAdmission)
+    ? null
+    : activeAdmissionRequest
 
   function findPharmacyMatch(drugName){
     if (!drugName) return null
@@ -411,7 +432,7 @@ export default function PatientProfile({ patientId, onClose }){
 
         <div className="thin-scroll" style={{ padding: 20, overflowY: 'auto', flex: 1 }}>
           {tab === 'Overview' && (
-            <OverviewTab patient={patient} latestConsultation={history[0]} activePrescriptions={activePrescriptions} outstandingBalance={outstandingBalance} admissionRequest={activeAdmissionRequest} />
+            <OverviewTab patient={patient} latestConsultation={history[0]} activePrescriptions={activePrescriptions} outstandingBalance={outstandingBalance} admissionRequest={visibleAdmissionRequest} />
           )}
           {tab === 'Vitals' && (
             <VitalsTab
@@ -453,7 +474,7 @@ export default function PatientProfile({ patientId, onClose }){
             <MedicationChart
               patient={patient}
               entries={patientDrugChart}
-              admissionRequest={activeAdmissionRequest}
+              admissionRequest={visibleAdmissionRequest}
               latestConsultation={history[0]}
               profile={profile}
               hospitalName={hospital?.name}
@@ -1523,35 +1544,79 @@ function EditInfoTab({ patient, updatePatient, showToast }){
 
   useEffect(() => {
     setForm({
+      // Identity
       full_name: patient.full_name || '',
+      surname: patient.surname || '',
+      other_names: patient.other_names || '',
       age: patient.age ?? '',
       gender: patient.gender || '',
-      phone: patient.phone || '',
+      date_of_birth: patient.date_of_birth || '',
+      marital_status: patient.marital_status || '',
       blood_group: patient.blood_group || '',
       genotype: patient.genotype || '',
+      // Contact
+      phone: patient.phone || '',
+      email: patient.email || '',
+      address: patient.address || '',
+      // Demographics
+      nationality: patient.nationality || '',
+      state_of_origin: patient.state_of_origin || '',
+      occupation: patient.occupation || '',
+      religion: patient.religion || '',
+      category: patient.category || '',
+      // Next of kin
       emergency_contact_name: patient.emergency_contact_name || '',
       emergency_contact_phone: patient.emergency_contact_phone || '',
-      address: patient.address || '',
+      next_of_kin_relationship: patient.next_of_kin_relationship || '',
+      next_of_kin_address: patient.next_of_kin_address || '',
+      // HMO
+      hmo_provider: patient.hmo_provider || '',
+      hmo_id_code: patient.hmo_id_code || '',
+      hmo_plan: patient.hmo_plan || '',
+      hmo_number: patient.hmo_number || '',
+      hmo_coverage_percent: patient.hmo_coverage_percent ?? '',
+      // Status
       status: patient.status || 'stable',
     })
   }, [patient.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!form) return null
 
+  function set(field, value){
+    setForm(f => ({ ...f, [field]: value }))
+  }
+
   async function handleSave(e){
     e.preventDefault()
     setSaving(true)
     try {
       await updatePatient(patient.id, {
-        full_name: form.full_name,
+        full_name: form.full_name || null,
+        surname: form.surname || null,
+        other_names: form.other_names || null,
         age: form.age === '' ? null : parseInt(form.age, 10),
         gender: form.gender || null,
-        phone: form.phone || null,
+        date_of_birth: form.date_of_birth || null,
+        marital_status: form.marital_status || null,
         blood_group: form.blood_group || null,
         genotype: form.genotype || null,
+        phone: form.phone || null,
+        email: form.email || null,
+        address: form.address || null,
+        nationality: form.nationality || null,
+        state_of_origin: form.state_of_origin || null,
+        occupation: form.occupation || null,
+        religion: form.religion || null,
+        category: form.category || null,
         emergency_contact_name: form.emergency_contact_name || null,
         emergency_contact_phone: form.emergency_contact_phone || null,
-        address: form.address || null,
+        next_of_kin_relationship: form.next_of_kin_relationship || null,
+        next_of_kin_address: form.next_of_kin_address || null,
+        hmo_provider: form.hmo_provider || null,
+        hmo_id_code: form.hmo_id_code || null,
+        hmo_plan: form.hmo_plan || null,
+        hmo_number: form.hmo_number || null,
+        hmo_coverage_percent: form.hmo_coverage_percent === '' ? null : parseFloat(form.hmo_coverage_percent),
         status: form.status,
       })
       showToast('Patient details updated')
@@ -1562,24 +1627,107 @@ function EditInfoTab({ patient, updatePatient, showToast }){
     }
   }
 
+  const input = (field) => ({
+    value: form[field],
+    onChange: e => set(field, e.target.value),
+  })
+
   return (
     <form onSubmit={handleSave}>
-      <div className="field">
-        <label>Full Name</label>
-        <input value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} />
-      </div>
+      {/* ---- Section: Identity ---- */}
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)', textTransform: 'uppercase', letterSpacing: 1, margin: '12px 0 8px' }}>Identity</div>
+      <div className="field"><label>Full Name</label><input {...input('full_name')} /></div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <div className="field"><label>Age</label><input type="number" value={form.age} onChange={e => setForm(f => ({ ...f, age: e.target.value }))} /></div>
-        <div className="field"><label>Gender</label><select value={form.gender} onChange={e => setForm(f => ({ ...f, gender: e.target.value }))}><option value="">—</option><option value="Male">Male</option><option value="Female">Female</option></select></div>
-        <div className="field"><label>Phone</label><input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} /></div>
-        <div className="field"><label>Patient Status</label><select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}><option value="stable">Stable</option><option value="review">In Review</option></select></div>
-        <div className="field"><label>Blood Group</label><input value={form.blood_group} onChange={e => setForm(f => ({ ...f, blood_group: e.target.value }))} placeholder="e.g. O+" /></div>
-        <div className="field"><label>Genotype</label><input value={form.genotype} onChange={e => setForm(f => ({ ...f, genotype: e.target.value }))} placeholder="e.g. AA" /></div>
-        <div className="field"><label>Emergency Contact Name</label><input value={form.emergency_contact_name} onChange={e => setForm(f => ({ ...f, emergency_contact_name: e.target.value }))} /></div>
-        <div className="field"><label>Emergency Contact Phone</label><input value={form.emergency_contact_phone} onChange={e => setForm(f => ({ ...f, emergency_contact_phone: e.target.value }))} /></div>
+        <div className="field"><label>Surname</label><input {...input('surname')} /></div>
+        <div className="field"><label>Other Names</label><input {...input('other_names')} /></div>
+        <div className="field"><label>Age</label><input type="number" {...input('age')} /></div>
+        <div className="field"><label>Date of Birth</label><input type="date" value={form.date_of_birth || ''} onChange={e => set('date_of_birth', e.target.value)} /></div>
+        <div className="field">
+          <label>Gender</label>
+          <select {...input('gender')}>
+            <option value="">—</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+          </select>
+        </div>
+        <div className="field">
+          <label>Marital Status</label>
+          <select {...input('marital_status')}>
+            <option value="">—</option>
+            <option value="Single">Single</option>
+            <option value="Married">Married</option>
+            <option value="Divorced">Divorced</option>
+            <option value="Widowed">Widowed</option>
+            <option value="Separated">Separated</option>
+          </select>
+        </div>
+        <div className="field"><label>Blood Group</label><input {...input('blood_group')} placeholder="e.g. O+" /></div>
+        <div className="field"><label>Genotype</label><input {...input('genotype')} placeholder="e.g. AA" /></div>
       </div>
-      <div className="field"><label>Address</label><input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} /></div>
-      <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
+
+      {/* ---- Section: Contact ---- */}
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>Contact</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div className="field"><label>Phone</label><input {...input('phone')} /></div>
+        <div className="field"><label>Email</label><input type="email" {...input('email')} /></div>
+      </div>
+      <div className="field"><label>Address</label><input {...input('address')} /></div>
+
+      {/* ---- Section: Demographics ---- */}
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>Demographics</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div className="field"><label>Nationality</label><input {...input('nationality')} placeholder="e.g. Nigerian" /></div>
+        <div className="field"><label>State of Origin</label><input {...input('state_of_origin')} /></div>
+        <div className="field"><label>Occupation</label><input {...input('occupation')} /></div>
+        <div className="field">
+          <label>Religion</label>
+          <select {...input('religion')}>
+            <option value="">—</option>
+            <option value="Christianity">Christianity</option>
+            <option value="Islam">Islam</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div className="field">
+          <label>Folder Category</label>
+          <select {...input('category')}>
+            <option value="">—</option>
+            <option value="personal">Personal Folder</option>
+            <option value="family">Family Folder</option>
+            <option value="emergency">Emergency Folder</option>
+            <option value="anc">ANC Folder</option>
+            <option value="hmo">HMO Folder</option>
+          </select>
+        </div>
+        <div className="field">
+          <label>Patient Status</label>
+          <select {...input('status')}>
+            <option value="stable">Stable</option>
+            <option value="review">In Review</option>
+          </select>
+        </div>
+      </div>
+
+      {/* ---- Section: Next of Kin ---- */}
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>Next of Kin</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div className="field"><label>Next of Kin Name</label><input {...input('emergency_contact_name')} /></div>
+        <div className="field"><label>Next of Kin Phone</label><input {...input('emergency_contact_phone')} /></div>
+        <div className="field"><label>Relationship</label><input {...input('next_of_kin_relationship')} placeholder="e.g. Father, Spouse" /></div>
+        <div className="field"><label>Next of Kin Address</label><input {...input('next_of_kin_address')} /></div>
+      </div>
+
+      {/* ---- Section: HMO ---- */}
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>HMO / Insurance</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div className="field"><label>HMO Provider</label><input {...input('hmo_provider')} placeholder="e.g. NHIS, AXA" /></div>
+        <div className="field"><label>HMO ID Code</label><input {...input('hmo_id_code')} /></div>
+        <div className="field"><label>Plan / Tier</label><input {...input('hmo_plan')} /></div>
+        <div className="field"><label>Enrollee / Policy No.</label><input {...input('hmo_number')} /></div>
+        <div className="field"><label>HMO Coverage (%)</label><input type="number" {...input('hmo_coverage_percent')} placeholder="e.g. 80" /></div>
+      </div>
+
+      <button type="submit" className="btn btn-primary" disabled={saving} style={{ marginTop: 16 }}>{saving ? 'Saving…' : 'Save Changes'}</button>
     </form>
   )
 }
