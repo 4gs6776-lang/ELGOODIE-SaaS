@@ -1,24 +1,58 @@
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+/* =====================================================================
+   GOODIE MEDHUB V2 — STAGE 2 / PHASE 1
+   UNIFIED DESIGN TOKEN AUTHORITY — single source of truth
+   ---------------------------------------------------------------------
+   This file is the ONLY place where global palette, surface, glass,
+   illumination, elevation and radius tokens are defined. Every other
+   stylesheet consumes them via var() and must not re-define them.
+
+   - Dark is the default visual experience (no class needed).
+   - Light mode: every token has a parity value under html.light-mode
+     (ThemeContext toggles that class; nothing else changes tokens).
+   - Every pre-existing token name is preserved 1:1, so all 31 modules,
+     dashboard.css, components.css and JSX inline styles keep working.
+     New tokens (emerald, glass, elevation, radius scale, gradients,
+     ambient) are additive and are consumed by the Phase 2+ liquid-glass
+     layers.
+
+   Import order contract (src/main.jsx): globals.css first, mobile.css
+   last. No stylesheet may be inserted after mobile.css.
+   ===================================================================== */
+
 :root{
-  --bg:#070F14;
-  --bg-elevated:#0A131A;
-  --bg-card:#0C151D;
-  --bg-card-hover:#101D26;
-  --sidebar-bg:#071016;
-  --header-bg:#081118;
-  --line:#17252F;
-  --line-soft:#1B2B35;
+  /* ---- Core surfaces: deep command-centre navy ---- */
+  --bg:#050B10;
+  --bg-elevated:#0A141D;
+  --bg-card:#0C1723;
+  --bg-card-hover:#122031;
+  --sidebar-bg:#060D15;
+  --header-bg:rgba(6,13,20,0.82);
+  --line:#172737;
+  --line-soft:#1B2C3C;
+
+  /* ---- Brand illumination: teal (primary) + emerald (secondary) ---- */
   --teal:#00C7C7;
   --teal-bright:#00E0D0;
   --teal-soft:rgba(0,199,199,0.12);
   --teal-active:rgba(0,199,199,0.16);
   --teal-border:rgba(0,199,199,0.25);
-  --gold:#E8B82E;
-  --violet:#7657E8;
-  --blue:#3B82F6;
+  --emerald:#00E39C;
+  --emerald-bright:#43FFC4;
+  --emerald-soft:rgba(0,227,156,0.12);
+  --emerald-active:rgba(0,227,156,0.18);
+  --emerald-border:rgba(0,227,156,0.28);
+
+  /* ---- Ink ---- */
   --ivory:#F1F6FA;
   --muted:#9AAAB7;
   --muted-dim:#667784;
+
+  /* ---- Semantic accents ---- */
+  --gold:#E8B82E;
+  --violet:#7657E8;
+  --blue:#3B82F6;
   --danger:#F04F5F;
   --danger-soft:rgba(240,79,95,0.15);
   --success:#18D99B;
@@ -28,7 +62,46 @@
   --mint-border:rgba(24,217,155,0.20);
   --warning:#F4B62A;
   --warning-soft:rgba(244,182,42,0.15);
+
+  /* ---- Liquid Glass surfaces (consumed by the Phase 2 glass layer) ---- */
+  --glass-bg:rgba(15,27,38,0.52);
+  --glass-bg-strong:rgba(17,31,44,0.72);
+  --glass-border:rgba(148,196,220,0.10);
+  --glass-highlight:rgba(255,255,255,0.14);
+  --glass-blur:20px;
+  --glass-tint:rgba(0,199,199,0.05);
+
+  /* ---- Elevation & illumination glow ---- */
+  --shadow-sm:0 2px 10px -6px rgba(2,8,14,0.65);
+  --shadow-md:0 10px 30px -18px rgba(2,8,14,0.8);
+  --shadow-lg:0 26px 60px -30px rgba(2,8,14,0.9);
+  --glow-teal:0 0 26px rgba(0,199,199,0.16);
+  --glow-emerald:0 0 26px rgba(0,227,156,0.14);
+  --glow-danger:0 0 22px rgba(240,79,95,0.18);
+  --focus-ring:0 0 0 3px rgba(0,199,199,0.16);
+
+  /* ---- Radius scale (--radius kept for every existing consumer) ---- */
   --radius:12px;
+  --radius-sm:8px;
+  --radius-md:12px;
+  --radius-lg:16px;
+  --radius-xl:22px;
+  --radius-2xl:28px;
+
+  /* ---- Gradients & ambient atmosphere ---- */
+  --grad-teal:linear-gradient(135deg,#00C7C7 0%,#00E39C 100%);
+  --grad-panel:linear-gradient(165deg,rgba(19,33,46,0.85) 0%,rgba(10,19,27,0.94) 100%);
+  --grad-hero:radial-gradient(120% 120% at 18% 0%,rgba(0,199,199,0.14) 0%,rgba(0,227,156,0.07) 42%,transparent 70%);
+  --ambient-a:rgba(0,199,199,0.05);
+  --ambient-b:rgba(0,227,156,0.04);
+
+  /* ---- Legacy card gradient/shadow (RevenueCycle.css + premium surfaces) ---- */
+  --card-grad-a:#101D2A;
+  --card-grad-b:#0A131A;
+  --card-shadow:0 10px 30px -28px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.018);
+  --card-shadow-hover:0 18px 40px -22px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.03);
+
+  /* ---- Typography ---- */
   --font-display:'Inter', sans-serif;
   --font-body:'Inter', sans-serif;
   --font-mono:'JetBrains Mono', monospace;
@@ -36,7 +109,9 @@
 
 /* Light theme — activated by adding "light-mode" to <html>.
    Same token names, so every component that already uses
-   var(--bg), var(--ivory), etc. adapts automatically. */
+   var(--bg), var(--ivory), etc. adapts automatically.
+   PHASE 1 RULE: every token defined in :root above MUST have a
+   parity value here. */
 html.light-mode{
   color-scheme: light;
   --bg:#F3F6F8;
@@ -44,7 +119,7 @@ html.light-mode{
   --bg-card:#FFFFFF;
   --bg-card-hover:#F1F5F7;
   --sidebar-bg:#FFFFFF;
-  --header-bg:#FFFFFF;
+  --header-bg:rgba(255,255,255,0.85);
   --line:#E1E8EC;
   --line-soft:#EAEFF2;
   --teal:#00A6A6;
@@ -52,18 +127,48 @@ html.light-mode{
   --teal-soft:rgba(0,166,166,0.10);
   --teal-active:rgba(0,166,166,0.14);
   --teal-border:rgba(0,166,166,0.22);
-  --gold:#B8860E;
-  --violet:#6244C4;
-  --blue:#2563EB;
+  --emerald:#0FA875;
+  --emerald-bright:#0C9E6E;
+  --emerald-soft:rgba(15,168,117,0.10);
+  --emerald-active:rgba(15,168,117,0.14);
+  --emerald-border:rgba(15,168,117,0.22);
   --ivory:#101B23;
   --muted:#5C6B76;
   --muted-dim:#8B98A2;
+  --gold:#B8860E;
+  --violet:#6244C4;
+  --blue:#2563EB;
   --danger:#D8384A;
   --danger-soft:rgba(216,56,74,0.10);
   --success:#0FA875;
   --success-soft:rgba(15,168,117,0.10);
+  --mint:#0FA875;
+  --mint-soft:rgba(15,168,117,0.10);
+  --mint-border:rgba(15,168,117,0.20);
   --warning:#C77D0E;
   --warning-soft:rgba(199,125,14,0.10);
+  --glass-bg:rgba(255,255,255,0.66);
+  --glass-bg-strong:rgba(255,255,255,0.84);
+  --glass-border:rgba(15,23,42,0.08);
+  --glass-highlight:rgba(255,255,255,0.90);
+  --glass-blur:20px;
+  --glass-tint:rgba(0,166,166,0.04);
+  --shadow-sm:0 1px 2px rgba(15,23,42,0.05);
+  --shadow-md:0 10px 26px -18px rgba(15,23,42,0.16);
+  --shadow-lg:0 24px 50px -26px rgba(15,23,42,0.22);
+  --glow-teal:0 0 22px rgba(0,166,166,0.10);
+  --glow-emerald:0 0 22px rgba(15,168,117,0.10);
+  --glow-danger:0 0 20px rgba(216,56,74,0.12);
+  --focus-ring:0 0 0 3px rgba(0,166,166,0.14);
+  --grad-teal:linear-gradient(135deg,#00A6A6 0%,#0FA875 100%);
+  --grad-panel:linear-gradient(165deg,#FFFFFF 0%,#F6FAFC 100%);
+  --grad-hero:radial-gradient(120% 120% at 18% 0%,rgba(0,166,166,0.08) 0%,rgba(15,168,117,0.05) 42%,transparent 70%);
+  --ambient-a:rgba(0,166,166,0.055);
+  --ambient-b:rgba(15,168,117,0.045);
+  --card-grad-a:#FFFFFF;
+  --card-grad-b:#FBFCFE;
+  --card-shadow:0 1px 2px rgba(15,23,42,0.04), 0 12px 28px -20px rgba(15,23,42,0.14);
+  --card-shadow-hover:0 2px 4px rgba(15,23,42,0.05), 0 20px 38px -18px rgba(15,23,42,0.18);
 }
 *{
   margin:0;
@@ -79,9 +184,19 @@ html{
   color-scheme: dark;
 }
 body{
-  background:var(--bg);
+  /* Ambient command-centre atmosphere: two faint teal/emerald light
+     wells over the deep navy base. Tokens flip automatically in light
+     mode via --ambient-a/b. Owned here — no other file may set body
+     background (custom hospital backgrounds overlay .dash-shell, whose
+     :not(.has-custom-bg) rules live in healthcare-ui.css). */
+  background:
+    radial-gradient(1100px 640px at 88% -12%, var(--ambient-a), transparent 62%),
+    radial-gradient(900px 560px at -12% 108%, var(--ambient-b), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
   color:var(--ivory);
   font-family:var(--font-body);
+  letter-spacing:-0.005em;
   min-height:100vh;
 }
 /* Explicit background+text pairing on every form control, so none of

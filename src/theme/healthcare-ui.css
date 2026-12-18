@@ -16,44 +16,41 @@ html{
   --ui-hero-a:#BFF5F7; --ui-hero-b:#D5C9FF; --ui-hero-ink:#101216;
   --ui-radius-xl:28px; --ui-radius-lg:22px; --ui-radius-md:16px;
 }
+/* PHASE 1: global palette re-definitions (--bg, --bg-card, --ivory, --line,
+   --card-grad-*, …) were removed from this file — globals.css is now the
+   single token authority. Only component-scope --ui-* tokens remain. */
 html:not(.light-mode){
-  --bg:#121316; --bg-elevated:#1A1B1F; --bg-card:#1D1E22; --bg-card-hover:#23252A;
-  --sidebar-bg:#17181B; --header-bg:#17181B;
-  --line:rgba(255,255,255,.07); --line-soft:rgba(255,255,255,.05);
-  --ivory:#F4F5F8; --muted:#A3A6B0; --muted-dim:#70737D;
-  --card-grad-a:#1D1E22; --card-grad-b:#1D1E22;
-  --ui-chip:#2A2C31; --ui-chip-hover:#34363C;
+  --ui-chip:var(--bg-card-hover); --ui-chip-hover:color-mix(in srgb, var(--ivory) 5%, var(--bg-card-hover));
   --ui-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 18px 36px -26px rgba(0,0,0,.85);
 }
 html.light-mode{
-  --bg:#E9ECF1; --bg-elevated:#FFFFFF; --bg-card:#FFFFFF; --bg-card-hover:#F7F8FA;
-  --sidebar-bg:#F6F7F9; --header-bg:#F6F7F9;
-  --line:rgba(15,23,42,.08); --line-soft:rgba(15,23,42,.05);
   --ui-chip:#EEF1F5; --ui-chip-hover:#E3E7ED;
   --ui-shadow:0 1px 2px rgba(15,23,42,.05), 0 20px 36px -26px rgba(15,23,42,.22);
 }
-html:not(.light-mode) .dash-shell{
-  --dash-ink:#F4F5F8; --dash-muted:#A3A6B0; --dash-dim:#70737D;
-  --dash-bg:#121316; --dash-bg-2:#17181B; --dash-panel:#1D1E22; --dash-panel-2:#212328;
-  --dash-surface:#26282D; --dash-surface-2:#2A2C31;
-  --dash-border:rgba(255,255,255,.07); --dash-border-strong:rgba(255,255,255,.14);
-}
-html.light-mode .dash-shell{ --dash-bg:#E9ECF1; --dash-bg-2:#F6F7F9; }
+/* PHASE 1: the .dash-shell --dash-* token sets were removed — their only
+   consumer was the never-imported premium.css. The live shell
+   (dashboard.css) consumes core tokens from globals.css directly. */
+html.light-mode .dash-shell{ --dash-bg:var(--bg); --dash-bg-2:var(--sidebar-bg); }
 
+/* PHASE 1: overview surface/text tokens now track the global palette;
+   the chart tone family (--hd-blue/cyan/…) is kept for dashboard charts
+   and is re-tuned in Phase 4 (command-centre dashboard). */
 html:not(.light-mode) .hd-root{
-  --hd-card:#1D1E22; --hd-surface:#26282D; --hd-line:rgba(255,255,255,.07);
-  --hd-text:#F4F5F8; --hd-mute:#A3A6B0;
+  --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line);
+  --hd-text:var(--ivory); --hd-mute:var(--muted);
   --hd-blue:#7C93FF; --hd-cyan:#5EE7F2; --hd-purple:#B79CFF; --hd-pink:#F58CD6;
   --hd-amber:#F5C451; --hd-green:#5BE3B1; --hd-red:#FF8585;
-  --hd-dotcore:#F4F5F8;
+  --hd-dotcore:var(--ivory);
 }
 html.light-mode .hd-root{
-  --hd-card:#FFFFFF; --hd-surface:#F1F3F7; --hd-line:rgba(15,23,42,.08);
-  --hd-text:#11141A; --hd-mute:#5E6675;
+  --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line);
+  --hd-text:var(--ivory); --hd-mute:var(--muted);
 }
 
 /* ---- 2. Page, sidebar, top bar --------------------------------------- */
-html:root:root:root body{ background:var(--bg) !important; background-image:none !important; color:var(--ivory) !important; }
+/* PHASE 1: the flat body override was removed — body background (base +
+   ambient teal/emerald wells) is owned by globals.css now. The shell and
+   custom-hospital-background rules below are unchanged. */
 html:root:root:root .dash-shell:not(.has-custom-bg),
 html:root:root:root .dash-shell:not(.has-custom-bg) .dash-main{ background:var(--bg) !important; }
 html:root:root:root .hd-root::before,
