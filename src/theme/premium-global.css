@@ -158,9 +158,10 @@ tbody td { border-color: var(--line-soft); }
 /* Auth/login */
 .auth-shell { background: var(--bg); }
 .auth-shell::before {
+  /* PHASE 2: brand ambient wells (was literal teal/violet) */
   background:
-    radial-gradient(620px 420px at 85% -10%, rgba(0,199,199,.075), transparent 62%),
-    radial-gradient(520px 380px at -10% 95%, rgba(139,92,246,.035), transparent 62%);
+    radial-gradient(620px 420px at 85% -10%, var(--ambient-a), transparent 62%),
+    radial-gradient(520px 380px at -10% 95%, var(--ambient-b), transparent 62%);
 }
 .auth-card {
   max-width: 430px;

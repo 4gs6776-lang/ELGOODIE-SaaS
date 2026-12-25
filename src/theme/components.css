@@ -45,17 +45,19 @@
 }
 .auth-shell::before{
   content:''; position:absolute; inset:0; pointer-events:none;
+  /* PHASE 2: brand ambient wells (was literal green/gold) */
   background:
-    radial-gradient(600px 400px at 85% -5%, rgba(142,240,153,0.08), transparent 60%),
-    radial-gradient(500px 400px at -10% 90%, rgba(201,169,97,0.05), transparent 60%);
+    radial-gradient(600px 400px at 85% -5%, var(--ambient-a), transparent 60%),
+    radial-gradient(500px 400px at -10% 90%, var(--ambient-b), transparent 60%);
 }
 .auth-card{ width:100%; max-width:420px; position:relative; z-index:1; }
 .auth-brand{ display:flex; align-items:center; gap:11px; margin-bottom:28px; justify-content:center; }
 .auth-brand-mark{
   width:40px; height:40px; border-radius:11px;
-  background:linear-gradient(150deg,var(--teal),var(--blue));
+  /* PHASE 2: brand gradient (was teal→blue) */
+  background:var(--grad-teal);
   display:flex; align-items:center; justify-content:center;
-  font-family:var(--font-display); font-weight:700; font-size:19px; color:var(--bg);
+  font-family:var(--font-display); font-weight:700; font-size:19px; color:#03201D;
 }
 .auth-brand-name{ font-family:var(--font-display); font-size:19px; font-weight:500; }
 .auth-title{ font-family:var(--font-display); font-size:22px; font-weight:500; margin-bottom:6px; text-align:center; }

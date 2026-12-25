@@ -1,31 +1,38 @@
 /* =====================================================================
-   Healthcare dashboard look
-   Large rounded flat cards on a charcoal page, pill controls, one
-   pastel gradient hero card, pastel chart colours. Colours come from
-   the project palette (cyan, violet, green, amber), not from the
-   reference. Dark and light both supported.
+   Healthcare dashboard look — STAGE 2 / PHASE 2 (Liquid Glass)
+   Glass surfaces, rims and illumination consuming the --glass-* /
+   --glow-* tokens from globals.css (the Phase 1 token authority).
+   PHASE 1 (shipped): unified tokens, teal brand restored, pastel
+   gradients still literal. PHASE 2 (this file now): cards, panels,
+   sidebar, top bar, pills and the featured hero card are rebuilt on
+   the glass system; the old flat "blur switched off" pass is replaced
+   by controlled blur on shell chrome and top-level panels only.
 
-   Replaces the glass look: it switches off the blur, rims and
-   highlights from glass.css on cards, sidebar and top bar.
-
-   Import after glass.css and before pagination.css / mobile.css.
+   Colours come ONLY from globals.css tokens. The pastel --ui-hero-*
+   family is re-pointed to the teal/emerald brand (dark: translucent
+   teal glass, light: soft mint pastel). Import order unchanged:
+   after glass.css, before pagination.css / mobile.css.
    ===================================================================== */
 
 /* ---- 1. Colours ----------------------------------------------------- */
 html{
-  --ui-hero-a:#BFF5F7; --ui-hero-b:#D5C9FF; --ui-hero-ink:#101216;
   --ui-radius-xl:28px; --ui-radius-lg:22px; --ui-radius-md:16px;
 }
 /* PHASE 1: global palette re-definitions (--bg, --bg-card, --ivory, --line,
    --card-grad-*, …) were removed from this file — globals.css is now the
    single token authority. Only component-scope --ui-* tokens remain. */
+/* PHASE 2: --ui-hero-* re-pointed to the brand family. Dark mode uses
+   translucent teal/emerald glass tones with ivory ink; light mode uses
+   a soft mint pastel with deep-teal ink (was cyan→lavender pastel). */
 html:not(.light-mode){
   --ui-chip:var(--bg-card-hover); --ui-chip-hover:color-mix(in srgb, var(--ivory) 5%, var(--bg-card-hover));
   --ui-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 18px 36px -26px rgba(0,0,0,.85);
+  --ui-hero-a:rgba(0,199,199,0.20); --ui-hero-b:rgba(0,227,156,0.12); --ui-hero-ink:var(--ivory);
 }
 html.light-mode{
   --ui-chip:#EEF1F5; --ui-chip-hover:#E3E7ED;
   --ui-shadow:0 1px 2px rgba(15,23,42,.05), 0 20px 36px -26px rgba(15,23,42,.22);
+  --ui-hero-a:#D7F6F1; --ui-hero-b:#DFF6EA; --ui-hero-ink:#0B2A26;
 }
 /* PHASE 1: the .dash-shell --dash-* token sets were removed — their only
    consumer was the never-imported premium.css. The live shell
@@ -57,7 +64,10 @@ html:root:root:root .hd-root::before,
 html:root:root:root .hd-atmo{ display:none !important; }
 
 html:root:root:root .dash-sidebar{
-  background:var(--sidebar-bg) !important;
+  /* PHASE 2: solid base + faint teal sheen (glass tint token). Stays
+     OPAQUE on purpose: with a custom hospital background the sidebar
+     must not go translucent (dashboard.css contract). */
+  background:linear-gradient(180deg, var(--glass-tint), transparent 30%), var(--sidebar-bg) !important;
   border-right:1px solid var(--line) !important;
   box-shadow:none !important;
   -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
@@ -86,9 +96,11 @@ html:root:root:root .dash-emergency{
 html:root:root:root .dash-foot{ border-top-color:var(--line) !important; }
 
 html:root:root:root .dash-topbar{
+  /* PHASE 2: real shell glass — translucent header + controlled blur.
+     --header-bg (globals.css) is already translucent in both modes. */
   background:var(--header-bg) !important;
   border-bottom:1px solid var(--line) !important;
-  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+  -webkit-backdrop-filter:blur(var(--glass-blur)) !important; backdrop-filter:blur(var(--glass-blur)) !important;
 }
 html:root:root:root .dash-icon-btn{
   background:var(--ui-chip) !important; border:0 !important; border-radius:50% !important; color:var(--muted) !important;
@@ -101,7 +113,13 @@ html:root:root:root .dash-live-clock{
 }
 html:root:root:root .dash-search input{ background:transparent !important; border:0 !important; color:var(--ivory) !important; }
 
-/* ---- 3. Cards: flat, large radius, soft shadow ------------------------ */
+/* ---- 3. Cards: Liquid Glass surfaces ----------------------------------
+   PHASE 2: translucent glass panels consuming the Phase 1 tokens —
+   --glass-bg gradient body, --glass-border rim, inset --glass-highlight
+   top light, controlled --glass-blur. Without backdrop-filter support
+   the surfaces still read correctly (near-opaque gradient over the
+   navy canvas). Custom hospital backgrounds show softly through the
+   glass — intended liquid-glass behaviour. */
 html:root:root:root .hd-card,
 html:root:root:root .hd-panel,
 html:root:root:root .dash-panel,
@@ -115,11 +133,11 @@ html:root:root:root .dash-sync-panel,
 html:root:root:root .liquid-glass,
 html:root:root:root .liquid-glass-refract,
 html:root:root:root .dash-modal{
-  background:var(--bg-card) !important;
-  border:1px solid var(--line) !important;
+  background:linear-gradient(165deg, var(--glass-bg-strong) 0%, var(--glass-bg) 100%) !important;
+  border:1px solid var(--glass-border) !important;
   border-radius:var(--ui-radius-xl);
-  box-shadow:var(--ui-shadow) !important;
-  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+  box-shadow:var(--ui-shadow), inset 0 1px 0 var(--glass-highlight) !important;
+  -webkit-backdrop-filter:blur(var(--glass-blur)) !important; backdrop-filter:blur(var(--glass-blur)) !important;
 }
 html:root:root:root .premium-stat,
 html:root:root:root .dash-stat-card,
@@ -140,7 +158,7 @@ html:root:root:root .liquid-glass::before, html:root:root:root .liquid-glass::af
   html:root:root:root .dash-stat-card:hover{
     transform:translateY(-2px) !important;
     border-color:color-mix(in srgb,var(--tone,var(--teal)) 30%,var(--line)) !important;
-    box-shadow:var(--ui-shadow) !important;
+    box-shadow:var(--ui-shadow), var(--glow-teal) !important;
   }
 }
 html:root:root:root .dash-modal{ box-shadow:0 30px 80px -30px rgba(0,0,0,.7) !important; }
@@ -188,18 +206,29 @@ html:root:root:root .hd-kpi-value{
 }
 html:root:root:root .hd-label{ font-size:12px; font-weight:500; }
 
-/* ---- 6. Hero card: first KPI, pastel gradient with dark text ------------ */
+/* ---- 6. Hero card: first KPI, illuminated glass ------------------------- */
+/* PHASE 2: was a pastel gradient slab with dark text; now the Liquid
+   Glass hero — glass body, teal/emerald ambient wells, --teal-border
+   rim and --glow-teal illumination. Text uses the mode-aware ink
+   tokens (--ivory/--muted), so dark and light both read correctly. */
 html:root:root:root .hd-kpis > .hd-kpi:first-child{
-  --hd-text:var(--ui-hero-ink); --hd-mute:rgba(16,18,22,.62);
-  background:linear-gradient(145deg,var(--ui-hero-a) 0%,var(--ui-hero-b) 100%) !important;
-  border-color:transparent !important; color:var(--ui-hero-ink);
+  --hd-text:var(--ivory); --hd-mute:var(--muted);
+  background:
+    radial-gradient(120% 110% at 92% -8%, var(--teal-soft) 0%, transparent 55%),
+    radial-gradient(120% 110% at -8% 112%, var(--emerald-soft) 0%, transparent 55%),
+    linear-gradient(165deg, var(--glass-bg-strong) 0%, var(--glass-bg) 100%) !important;
+  border:1px solid var(--teal-border) !important;
+  box-shadow:var(--ui-shadow), var(--glow-teal), inset 0 1px 0 var(--glass-highlight) !important;
+  -webkit-backdrop-filter:blur(var(--glass-blur)) !important; backdrop-filter:blur(var(--glass-blur)) !important;
+  color:var(--ivory);
 }
-html:root:root:root .hd-kpis > .hd-kpi:first-child .hd-delta{ background:rgba(16,18,22,.10); color:var(--ui-hero-ink); }
-/* other KPI cards: charcoal with a soft glow from their own tone */
+html:root:root:root .hd-kpis > .hd-kpi:first-child .hd-delta{ background:var(--teal-soft); color:var(--teal-bright); }
+/* other KPI cards: glass body with a soft glow from their own tone */
 html:root:root:root .hd-kpis > .hd-kpi:not(:first-child){
   background:
     radial-gradient(120% 90% at 100% 0%, color-mix(in srgb,var(--tone,var(--hd-cyan)) 20%,transparent) 0%, transparent 62%),
-    var(--bg-card) !important;
+    linear-gradient(165deg, var(--glass-bg-strong) 0%, var(--glass-bg) 100%) !important;
+  -webkit-backdrop-filter:blur(var(--glass-blur)) !important; backdrop-filter:blur(var(--glass-blur)) !important;
 }
 html:root:root:root .hd-delta{ border-radius:999px; }
 
@@ -219,9 +248,11 @@ html:root:root:root .appt-toggle.is-active{
 }
 html:root:root:root .btn{ border-radius:999px; }
 html:root:root:root .btn-primary{
-  background:linear-gradient(135deg,var(--ui-hero-a),var(--ui-hero-b)) !important;
-  color:var(--ui-hero-ink) !important; border:0 !important;
-  box-shadow:0 10px 24px -14px rgba(149,160,255,.7) !important;
+  /* PHASE 2: solid brand gradient — a primary action must stay vivid,
+     not translucent like the glass chrome. Dark ink on teal→emerald. */
+  background:var(--grad-teal) !important;
+  color:#03201D !important; border:0 !important;
+  box-shadow:0 10px 26px -12px rgba(0,199,199,.65) !important;
 }
 html:root:root:root .btn-ghost{ background:var(--ui-chip) !important; border:0 !important; color:var(--ivory) !important; }
 html:root:root:root .field input, html:root:root:root .field select, html:root:root:root .field textarea,
@@ -234,7 +265,10 @@ html:root:root:root .field input:focus, html:root:root:root .field select:focus,
 
 /* ---- 8. Bars and meters ------------------------------------------------ */
 html:root:root:root .hd-bars i{ border-radius:8px; box-shadow:none; }
-html:root:root:root .dash-bars i{ background:linear-gradient(180deg,#B9A7FF 0%,#5EE7F2 100%) !important; border-radius:8px 8px 0 0; }
+/* PHASE 2: was the literal #B9A7FF→#5EE7F2 lavender→cyan; now the brand
+   teal→emerald family via tokens (kept !important: it must beat the
+   literal "polish pass" override in dashboard.css). */
+html:root:root:root .dash-bars i{ background:linear-gradient(180deg,var(--teal-bright) 0%,var(--emerald) 100%) !important; border-radius:8px 8px 0 0; }
 html:root:root:root .hd-meter i, html:root:root:root .hd-minibar-track{ background:var(--ui-chip); }
 html:root:root:root .hd-minibar-fill{ box-shadow:none; }
 
