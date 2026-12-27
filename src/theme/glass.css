@@ -40,15 +40,16 @@
   isolation: isolate;
   overflow: hidden;
 
-  /* Neutral translucent tint (DARK mode) */
-  background: rgba(255, 255, 255, 0.06) !important;
+  /* Neutral translucent tint — 4B-1 C2: token-driven (dark value here,
+     light parity from globals.css --glass-card) */
+  background: var(--glass-card) !important;
 
   /* Heavy blur + saturation = picks up content behind (Apple's key effect) */
   -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.05);
   backdrop-filter: blur(40px) saturate(180%) brightness(1.05);
 
   /* Subtle border (chromatic aberration is added via ::after) */
-  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid var(--glass-line) !important;
   border-radius: 22px;
 
   /* Soft layered cast shadow (Apple's is lighter than V2's was) */
@@ -144,15 +145,16 @@
 }
 
 .dash-sidebar {
-  /* Sidebar: slightly more opaque than cards (stays readable) */
-  background: rgba(7, 16, 22, 0.72) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  /* Sidebar: slightly more opaque than cards (stays readable).
+     4B-1 C2: literal → token. */
+  background: var(--glass-sidebar) !important;
+  border-right: 1px solid var(--glass-line-soft);
 }
 
 .dash-topbar {
-  /* Topbar: blurs the dashboard content scrolling under it */
-  background: rgba(8, 17, 24, 0.68) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  /* Topbar: blurs the dashboard content scrolling under it. 4B-1 C2. */
+  background: var(--glass-topbar) !important;
+  border-bottom: 1px solid var(--glass-line-soft);
 }
 
 /* ============================================================
@@ -163,10 +165,10 @@
    ============================================================ */
 
 .dash-modal {
-  background: rgba(12, 21, 29, 0.85) !important;
+  background: var(--glass-modal) !important;
   -webkit-backdrop-filter: blur(60px) saturate(190%) brightness(1.08);
   backdrop-filter: blur(60px) saturate(190%) brightness(1.08);
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid var(--glass-line) !important;
   border-radius: 24px;
   box-shadow:
     0 24px 80px rgba(0, 0, 0, 0.40),
@@ -192,18 +194,20 @@
 .dash-field textarea,
 .hms-search-input,
 .dash-search input {
-  background: rgba(255, 255, 255, 0.04) !important;
+  background: var(--glass-input) !important;
   -webkit-backdrop-filter: blur(12px) saturate(150%);
   backdrop-filter: blur(12px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid var(--glass-line) !important;
   border-radius: 10px;
 }
 
 .dash-field input:focus,
 .dash-field select:focus,
 .dash-field textarea:focus {
-  border-color: rgba(255, 255, 255, 0.20) !important;
-  box-shadow: 0 0 0 3px rgba(0, 199, 199, 0.12) !important;
+  /* 4B-1 C1: focus border + ring on the brand tokens (the old white
+     border was invisible in light mode). */
+  border-color: var(--teal-border) !important;
+  box-shadow: var(--focus-ring) !important;
 }
 
 /* ============================================================
@@ -217,16 +221,16 @@
 }
 
 .btn-primary {
-  background: rgba(0, 199, 199, 0.85) !important;
-  border: 1px solid rgba(0, 199, 199, 0.40) !important;
+  background: var(--teal) !important;
+  border: 1px solid var(--teal-border) !important;
   box-shadow:
     0 4px 16px rgba(0, 199, 199, 0.20),
     inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
 }
 
 .dash-icon-btn {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  background: var(--glass-iconbtn) !important;
+  border: 1px solid var(--glass-line-soft) !important;
 }
 
 /* ============================================================
@@ -234,10 +238,10 @@
    ============================================================ */
 
 .dash-table-wrap {
-  background: rgba(255, 255, 255, 0.02) !important;
+  background: var(--glass-table) !important;
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   backdrop-filter: blur(16px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid var(--glass-line-soft) !important;
   border-radius: 14px;
 }
 
@@ -250,11 +254,13 @@
    ============================================================ */
 
 .hd-root {
-  --hd-card: rgba(255, 255, 255, 0.06);
-  --hd-surface: rgba(255, 255, 255, 0.04);
-  --hd-line: rgba(255, 255, 255, 0.10);
-  --hd-text: #f1f6fa;
-  --hd-mute: #b4c4dc;
+  /* 4B-1 C2: §9 neutral literals → tokens (dark values here; light parity
+     from the additive --glass-* family and the §12 ink overrides). */
+  --hd-card: var(--glass-card);
+  --hd-surface: var(--glass-card-sub);
+  --hd-line: var(--glass-line);
+  --hd-text: var(--ivory);
+  --hd-mute: var(--muted);
   --hd-shadow:
     0 8px 32px rgba(0, 0, 0, 0.12),
     0 2px 8px rgba(0, 0, 0, 0.08),
@@ -268,13 +274,13 @@
 }
 .hd-atmo { display: none; }
 
-/* Cards: neutral glass (was blue-tinted) */
+/* Cards: neutral glass (was blue-tinted) — 4B-1 C2 tokens */
 .hd-root .hd-card,
 .hd-root .hd-sub-card {
-  background: rgba(255, 255, 255, 0.06) !important;
+  background: var(--glass-card) !important;
   -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.05);
   backdrop-filter: blur(40px) saturate(180%) brightness(1.05);
-  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid var(--glass-line) !important;
   border-radius: 22px;
   box-shadow: var(--hd-shadow) !important;
 }
@@ -285,39 +291,39 @@
   background: transparent !important;
 }
 
-/* Sub-cards: slightly lighter glass */
+/* Sub-cards: slightly lighter glass — 4B-1 C2 tokens */
 .hd-root .hd-sub-card {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border-color: rgba(255, 255, 255, 0.06) !important;
+  background: var(--glass-card-sub) !important;
+  border-color: var(--glass-line-soft) !important;
   border-radius: 16px;
 }
 
-/* Interactive capsules — neutral, not blue-tinted */
+/* Interactive capsules — neutral, not blue-tinted. 4B-1 C2: inks/surfaces → tokens. */
 .hd-root .hd-status,
 .hd-root .hd-seg,
 .hd-root .hd-chip,
 .hd-root .hd-tip,
 .hd-root .hd-stage button,
 .hd-root .hd-more {
-  color: #f1f6fa;
-  background: rgba(255, 255, 255, 0.08) !important;
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: var(--ivory);
+  background: var(--glass-chip) !important;
+  border: 1px solid var(--glass-line);
   -webkit-backdrop-filter: blur(18px) saturate(170%);
   backdrop-filter: blur(18px) saturate(170%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13);
 }
 
-/* Active segment: teal accent (matches brand) */
+/* Active segment: 4B-1 C2 — the same translucent-teal + ivory recipe as
+   the sidebar active pill (healthcare-ui.css .dash-nav-item.active),
+   closing the Phase 2 solid-teal seg-pill deviation. */
 .hd-root .hd-seg button.on {
-  color: #fff;
-  background: rgba(0, 199, 199, 0.85) !important;
-  border: 1px solid rgba(0, 199, 199, 0.40);
-  box-shadow:
-    0 4px 16px rgba(0, 199, 199, 0.20),
-    inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  color: var(--ui-hero-ink);
+  background: linear-gradient(135deg, var(--ui-hero-a), var(--ui-hero-b)) !important;
+  border: 1px solid var(--teal-border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
-.hd-root .hd-tip { background: rgba(8, 17, 24, 0.92) !important; }
+.hd-root .hd-tip { background: var(--glass-tip) !important; }
 
 /* Typography shadows (kept from V2 — they add depth) */
 .hd-root .hd-head h1 { text-shadow: 0 2px 24px rgba(0, 199, 199, 0.18); }
@@ -397,18 +403,19 @@
    ============================================================ */
 
 /* 12a. Force the body + shell + main to light backgrounds.
-       These come BEFORE the card rules so they apply first. */
+       These come BEFORE the card rules so they apply first.
+       4B-1 C1: literals → tokens (--bg / --ivory light parity). */
 html.light-mode body {
-  background: #F3F6F8 !important;
-  color: #10223d !important;
+  background: var(--bg) !important;
+  color: var(--ivory) !important;
 }
 
 html.light-mode .dash-shell {
-  background: #F3F6F8 !important;
+  background: var(--bg) !important;
 }
 
 html.light-mode .dash-main {
-  background: #F3F6F8 !important;
+  background: var(--bg) !important;
 }
 
 /* 12b. In light mode, hide the hospital background overlay.
@@ -425,19 +432,20 @@ html.light-mode #hospital-bg-overlay {
        in light mode — keeps the light UI clean. */
 html.light-mode .dash-shell.has-custom-bg,
 html.light-mode .dash-shell.has-custom-bg .dash-main {
-  background: #F3F6F8 !important;
+  background: var(--bg) !important;
 }
 
-/* 12d. Light-mode glass cards — bumped from 65% → 92% opacity.
-       Still has a tiny translucency for the specular sheen to
-       show through, but no more dark patches. */
+/* 12d. Light-mode glass cards — 4B-1 C1: surfaces on the additive glass
+       tokens. The opacity reconciliation (0.92 → 0.84 = --glass-bg-strong
+       parity) is the one documented decision from the approved plan; the
+       12a-12c body/shell/overlay rules keep dark bleed-through prevented. */
 html.light-mode .liquid-glass,
 html.light-mode .dash-panel,
 html.light-mode .hd-card,
 html.light-mode .hd-sub-card,
 html.light-mode .premium-stat {
-  background: rgba(255, 255, 255, 0.92) !important;
-  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  background: var(--glass-card) !important;
+  border: 1px solid var(--glass-line) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
     inset 0 -1px 0 rgba(0, 0, 0, 0.04),
@@ -450,21 +458,21 @@ html.light-mode .premium-stat {
   backdrop-filter: blur(20px) saturate(140%) brightness(1.02);
 }
 
-/* 12e. Sidebar + topbar in light mode — near-opaque white */
+/* 12e. Sidebar + topbar in light mode — 4B-1 C1 tokens */
 html.light-mode .dash-sidebar {
-  background: rgba(255, 255, 255, 0.92) !important;
-  border-right-color: rgba(0, 0, 0, 0.06);
+  background: var(--glass-sidebar) !important;
+  border-right-color: var(--glass-line-soft);
 }
 
 html.light-mode .dash-topbar {
-  background: rgba(255, 255, 255, 0.92) !important;
-  border-bottom-color: rgba(0, 0, 0, 0.06);
+  background: var(--glass-topbar) !important;
+  border-bottom-color: var(--glass-line-soft);
 }
 
-/* 12f. Modal in light mode — near-opaque white */
+/* 12f. Modal in light mode — 4B-1 C1 tokens */
 html.light-mode .dash-modal {
-  background: rgba(255, 255, 255, 0.96) !important;
-  border-color: rgba(255, 255, 255, 0.90) !important;
+  background: var(--glass-modal) !important;
+  border-color: var(--glass-line) !important;
   box-shadow:
     0 24px 80px rgba(43, 75, 115, 0.16),
     0 8px 24px rgba(43, 75, 115, 0.08),
@@ -477,38 +485,37 @@ html.light-mode .dash-field select,
 html.light-mode .dash-field textarea,
 html.light-mode .hms-search-input,
 html.light-mode .dash-search input {
-  background: rgba(255, 255, 255, 0.85) !important;
-  border-color: rgba(0, 0, 0, 0.10) !important;
-  color: #10223d !important;
+  background: var(--glass-input) !important;
+  border-color: var(--glass-line) !important;
+  color: var(--ivory) !important;
 }
 
 html.light-mode .btn-primary {
-  background: rgba(0, 166, 166, 0.90) !important;
-  border-color: rgba(0, 166, 166, 0.40) !important;
+  /* 4B-1 C1: brand tokens (was rgba(0,166,166,…) literals) */
+  background: var(--teal) !important;
+  border-color: var(--teal-border) !important;
   box-shadow:
     0 4px 16px rgba(0, 166, 166, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.40) !important;
 }
 
 html.light-mode .dash-icon-btn {
-  background: rgba(0, 0, 0, 0.03) !important;
-  border-color: rgba(0, 0, 0, 0.06) !important;
+  background: var(--glass-iconbtn) !important;
+  border-color: var(--glass-line-soft) !important;
 }
 
 html.light-mode .dash-table-wrap {
-  background: rgba(255, 255, 255, 0.40) !important;
-  border-color: rgba(0, 0, 0, 0.04) !important;
+  background: var(--glass-table) !important;
+  border-color: var(--glass-line-soft) !important;
 }
 
-/* Light mode: hospital overview text colours */
+/* Light mode: hospital overview text colours — 4B-1 C1: inks on tokens.
+   The --hd-card/surface/line overrides are consolidated away: healthcare-
+   ui.css's light .hd-root block already supplies parity values and beats
+   this block by import order, so they were dead literals. */
 html.light-mode .hd-root {
-  --hd-text: #10223d;
-  --hd-mute: #536783;
-  /* Override the dark-mode hd-card/surface variables here too
-     so any code reading var(--hd-card) gets white in light mode */
-  --hd-card: rgba(255, 255, 255, 0.92);
-  --hd-surface: rgba(255, 255, 255, 0.85);
-  --hd-line: rgba(0, 0, 0, 0.08);
+  --hd-text: var(--ivory);
+  --hd-mute: var(--muted);
   --hd-shadow:
     0 8px 32px rgba(43, 75, 115, 0.10),
     0 2px 8px rgba(43, 75, 115, 0.06),
@@ -516,18 +523,19 @@ html.light-mode .hd-root {
 }
 html.light-mode .hd-root .hd-card,
 html.light-mode .hd-root .hd-sub-card {
-  color: #10223d;
+  color: var(--ivory);
 }
 html.light-mode .hd-root .hd-status,
 html.light-mode .hd-root .hd-seg,
 html.light-mode .hd-root .hd-chip,
 html.light-mode .hd-root .hd-more {
-  color: #183456;
-  background: rgba(255, 255, 255, 0.85) !important;
+  color: var(--ivory);
+  background: var(--glass-chip) !important;
 }
 html.light-mode .hd-root .hd-tip {
-  color: #f1f6fa;
-  background: rgba(13, 31, 57, 0.92) !important;
+  /* Inverted tooltip surface stays dark in light mode (token parity). */
+  color: var(--ivory);
+  background: var(--glass-tip) !important;
 }
 
 /* ============================================================

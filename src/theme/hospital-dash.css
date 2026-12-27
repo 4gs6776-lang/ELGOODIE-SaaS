@@ -15,7 +15,14 @@
    chart tones, glow and atmosphere stay scoped to the overview. */
 .hd-root{
   --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line); --hd-text:var(--ivory); --hd-mute:var(--muted);
-  --hd-blue:#4169FF; --hd-cyan:#20D9E8; --hd-purple:#9333EA; --hd-pink:#F044B8; --hd-amber:#F5C451; --hd-green:#34D399; --hd-red:#F87171;
+  /* 4B-1 C3: chart tone family re-tuned to the brand illumination family
+     (teal/emerald anchors + supporting hues). Cyan is now the teal anchor
+     (--hd-cyan → teal-bright) so the Revenue trend and KPI accents read as
+     brand illumination; purple/pink/blue/amber/red stay as distinguishable
+     supporting hues for multi-series charts (legibility check per widget in
+     the 4B-1 report). This block is now the single owner of the tones —
+     the duplicate literals in healthcare-ui.css were consolidated away. */
+  --hd-blue:#59A8FF; --hd-cyan:#00E0D0; --hd-purple:#9B8CFF; --hd-pink:#F58CD6; --hd-amber:#F6C552; --hd-green:#2BE39F; --hd-red:#FB7185;
   --hd-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 12px 28px -18px rgba(0,0,0,.9);
   --hd-glow:.22; --hd-atmo:.07;
   position:relative; isolation:isolate; color:var(--hd-text); font-family:var(--font-body);
@@ -23,7 +30,10 @@
 }
 html.light-mode .hd-root{
   --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line); --hd-text:var(--ivory); --hd-mute:var(--muted);
-  --hd-blue:#3052E0; --hd-cyan:#0E8FA8; --hd-purple:#7E22CE; --hd-pink:#D6258F; --hd-amber:#C98A0B; --hd-green:#0F9F6E; --hd-red:#DC2626;
+  /* 4B-1 C3: light parity — tones align with the light semantic family
+     (--blue/--violet/--gold/--emerald/--danger light values) with chart-
+     safe saturation. */
+  --hd-blue:#2563EB; --hd-cyan:#0A9BA0; --hd-purple:#6244C4; --hd-pink:#C2418F; --hd-amber:#B8860E; --hd-green:#0FA875; --hd-red:#D8384A;
   --hd-shadow:0 1px 2px rgba(15,23,42,.05), 0 8px 24px -16px rgba(15,23,42,.18);
   --hd-glow:.08; --hd-atmo:.05;
 }
@@ -207,12 +217,14 @@ html .dash-emergency-head{color:var(--muted)}
 html .dash-emergency-head svg{color:var(--teal)}
 html .dash-emergency strong{color:#FFFFFF; font-weight:600}
 html .dash-emergency-name{color:var(--muted)}
-html .dash-emergency small{display:inline-flex; align-items:center; gap:6px; color:#34D399; font-weight:600}
-html .dash-emergency small::before{content:""; width:6px; height:6px; border-radius:50%; background:#34D399; box-shadow:0 0 0 3px rgba(52,211,153,.18)}
+/* 4B-1 C3: the emergency chip's old-palette green literals ride the same
+   token wave — --success has dark/light parity in globals.css. */
+html .dash-emergency small{display:inline-flex; align-items:center; gap:6px; color:var(--success); font-weight:600}
+html .dash-emergency small::before{content:""; width:6px; height:6px; border-radius:50%; background:var(--success); box-shadow:0 0 0 3px var(--success-soft)}
 html.light-mode .dash-emergency strong{color:var(--ivory)}
 html.light-mode .dash-emergency-head svg{color:var(--teal)}
-html.light-mode .dash-emergency small{color:#0F9F6E}
-html.light-mode .dash-emergency small::before{background:#0F9F6E; box-shadow:0 0 0 3px rgba(15,159,110,.16)}
+html.light-mode .dash-emergency small{color:var(--success)}
+html.light-mode .dash-emergency small::before{background:var(--success); box-shadow:0 0 0 3px var(--success-soft)}
 
 /* ---- 98. Chart glow, gradients and text colour ------------------------
    Only visual polish. Colours come from the same --hd-* tokens as the rest

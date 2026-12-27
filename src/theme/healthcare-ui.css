@@ -45,8 +45,10 @@ html.light-mode .dash-shell{ --dash-bg:var(--bg); --dash-bg-2:var(--sidebar-bg);
 html:not(.light-mode) .hd-root{
   --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line);
   --hd-text:var(--ivory); --hd-mute:var(--muted);
-  --hd-blue:#7C93FF; --hd-cyan:#5EE7F2; --hd-purple:#B79CFF; --hd-pink:#F58CD6;
-  --hd-amber:#F5C451; --hd-green:#5BE3B1; --hd-red:#FF8585;
+  /* 4B-1 C3: the duplicate pastel tone literals that lived here were
+     consolidated away — hospital-dash.css (.hd-root) is the single owner
+     of the re-tuned chart tone family, and custom properties inherit to
+     this block's consumers unchanged. */
   --hd-dotcore:var(--ivory);
 }
 html.light-mode .hd-root{
