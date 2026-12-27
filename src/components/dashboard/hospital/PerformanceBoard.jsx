@@ -221,7 +221,11 @@ function Trend({ d, access, ready }) {
             })}
             <path d={`${line} L${pts[n - 1][0]},${H - pb} L${pts[0][0]},${H - pb} Z`} fill="url(#pb-trend-fill)" />
             <path d={line} className="pb-line" />
-            {peak >= 0 && (
+            {/* 4B-1: the peak tooltip is suppressed when the whole series is
+                zero — an all-zero fortnight rendered a floating "₦0" bubble on
+                top of the "₦0 total collected" line (the Phase 2 queued
+                empty-state artifact). A genuine zero total is still shown. */}
+            {peak >= 0 && values.some((v) => v > 0) && (
               <g>
                 <line x1={pts[peak][0]} x2={pts[peak][0]} y1={pts[peak][1]} y2={H - pb} className="pb-peakline" />
                 <circle cx={pts[peak][0]} cy={pts[peak][1]} r="5" className="pb-dot" />

@@ -50,11 +50,19 @@ export function useThemeMode() {
 }
 
 export const PALETTE = {
-  dark: { blue: '#7C93FF', cyan: '#5EE7F2', purple: '#B79CFF', pink: '#F58CD6', amber: '#F5C451', green: '#5BE3B1', grid: 'rgba(255,255,255,.06)', axis: '#8D909A' },
-  light: { blue: '#3052E0', cyan: '#0E8FA8', purple: '#7E22CE', pink: '#D6258F', amber: '#C98A0B', green: '#0F9F6E', grid: '#E4E7EE', axis: '#5E6675' },
+  // 4B-1 C3: chart colours mirror the re-tuned --hd-* tone family in
+  // hospital-dash.css (teal/emerald anchors + supporting hues), so the
+  // recharts charts and the CSS-drawn charts share one palette again.
+  dark: { blue: '#59A8FF', cyan: '#00E0D0', purple: '#9B8CFF', pink: '#F58CD6', amber: '#F6C552', green: '#2BE39F', grid: 'rgba(255,255,255,.06)', axis: '#8D909A' },
+  light: { blue: '#2563EB', cyan: '#0A9BA0', purple: '#6244C4', pink: '#C2418F', amber: '#B8860E', green: '#0FA875', grid: '#E4E7EE', axis: '#5E6675' },
 }
 export const nf = new Intl.NumberFormat('en-NG')
-export const money = (n) => '₦' + nf.format(Math.round(Number(n || 0)))
+export const money = (n) => {
+  // 4B-1: missing data is not zero — null/undefined/non-finite renders as
+  // an em-dash; a genuine 0 still renders as ₦0 ("zero stays zero").
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—'
+  return '₦' + nf.format(Math.round(Number(n)))
+}
 
 // ---- animated number ----------------------------------------------
 // Counts from what is currently shown to the real value. It only runs
