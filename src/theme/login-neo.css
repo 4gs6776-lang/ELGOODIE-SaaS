@@ -9,8 +9,12 @@
   --neo-dark:#c2cbd8;
   --neo-text:#1d2330;
   --neo-muted:#7f8999;
-  --neo-blue:#1565d8;
-  --neo-danger:#c0392b;
+  /* PHASE 3 rebrand: accent + danger now derive from the app's brand
+     tokens (teal). The kept --neo-blue name avoids a 12-use rename;
+     the login stays deliberately always-light, so its ink constants
+     (#10223d mix base, --neo-text/--neo-muted) remain light-only. */
+  --neo-blue:color-mix(in srgb, var(--teal) 55%, #10223d);
+  --neo-danger:var(--danger);
 
   min-height:100vh;
   display:flex;
@@ -200,10 +204,13 @@
 }
 
 
-/* ElGoodie brand animation — scoped to the login title only. */
+/* ElGoodie brand animation — scoped to the login title only.
+   PHASE 3: the old blue/purple/gold rainbow is now the brand
+   teal→emerald illumination flow (same family as the in-app
+   accents); motion + reduced-motion behaviour unchanged. */
 .elgoodie-animated {
   display: inline-block;
-  background: linear-gradient(90deg, #007f95, #2563eb, #7c3aed, #b7791f, #007f95);
+  background: linear-gradient(90deg, var(--teal), var(--emerald), var(--teal-bright), var(--emerald-bright), var(--teal));
   background-size: 300% 100%;
   background-clip: text;
   -webkit-background-clip: text;
@@ -214,7 +221,7 @@
 
 .presents-animated {
   display: inline-block;
-  color: #2563eb;
+  color: var(--neo-blue);
   animation: presentsColorShift 6s ease-in-out infinite;
 }
 
@@ -224,10 +231,10 @@
 }
 
 @keyframes presentsColorShift {
-  0%, 100% { color: #2563eb; }
-  25% { color: #007f95; }
-  50% { color: #7c3aed; }
-  75% { color: #b7791f; }
+  0%, 100% { color: var(--neo-blue); }
+  25% { color: var(--teal); }
+  50% { color: var(--emerald); }
+  75% { color: var(--teal-bright); }
 }
 
 @media (prefers-reduced-motion: reduce) {

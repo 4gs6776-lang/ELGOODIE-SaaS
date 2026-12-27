@@ -35,7 +35,8 @@
   width:19px; height:19px; border-radius:6px; flex-shrink:0;
   border:1.5px solid var(--line-soft); cursor:pointer;
   display:flex; align-items:center; justify-content:center;
-  color:#04211f; transition:.15s;
+  /* PHASE 3: aligned with the brand-fill ink used by .btn-primary (#03201D) */
+  color:#03201D; transition:.15s;
 }
 .billing-charge-row.selected .billing-charge-check{
   background:var(--teal); border-color:var(--teal);

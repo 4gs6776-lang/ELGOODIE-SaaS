@@ -8,7 +8,8 @@
 
 .owner-shell{
   min-height:100vh;
-  background:#000000;
+  /* PHASE 3: mode-aware canvas (was hardcoded pure black — unthemeable) */
+  background:var(--bg);
   color:var(--ivory);
 }
 
@@ -22,7 +23,8 @@
   display:flex; align-items:center; gap:14px;
   padding:18px 28px;
   border-bottom:1px solid var(--line);
-  background:rgba(255,255,255,0.015);
+  /* PHASE 3: mode-aware sheen (white-alpha made dark-only surfaces) */
+  background:color-mix(in srgb, var(--ivory) 2%, transparent);
   position:sticky; top:0; z-index:10;
   backdrop-filter:blur(14px);
 }
@@ -49,7 +51,7 @@
   background:transparent; color:var(--muted); cursor:pointer;
   transition:.15s;
 }
-.owner-icon-btn:hover{ color:var(--ivory); border-color:rgba(255,255,255,0.22); background:rgba(255,255,255,0.03); }
+.owner-icon-btn:hover{ color:var(--ivory); border-color:color-mix(in srgb, var(--ivory) 22%, transparent); background:color-mix(in srgb, var(--ivory) 4%, transparent); }
 .owner-icon-btn-danger:hover{ color:var(--danger); border-color:rgba(225,104,94,0.4); background:var(--danger-soft); }
 .owner-icon-btn-inline{
   width:auto; height:auto; padding:6px 12px; font-size:11px; font-weight:700; border-radius:7px;
@@ -67,9 +69,12 @@
   margin-bottom:22px;
 }
 .owner-stat-card{
-  background:var(--bg-card); border:1px solid var(--line); border-radius:12px;
+  /* PHASE 3: glass depth pass — same surface recipe as dashboard cards */
+  background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:12px;
+  box-shadow:var(--ui-shadow), inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter:blur(var(--glass-blur)); backdrop-filter:blur(var(--glass-blur));
   padding:16px 18px;
-  transition:border-color .18s, transform .18s;
+  transition:border-color .18s, transform .18s, box-shadow .18s;
 }
 .owner-stat-card:hover{ border-color:var(--teal-border); transform:translateY(-2px); }
 .owner-stat-value{
@@ -82,7 +87,10 @@
 
 /* ---------- Panels ---------- */
 .owner-panel{
-  background:var(--bg-card); border:1px solid var(--line); border-radius:12px;
+  /* PHASE 3: glass depth pass */
+  background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:12px;
+  box-shadow:var(--ui-shadow), inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter:blur(var(--glass-blur)); backdrop-filter:blur(var(--glass-blur));
   padding:20px; margin-bottom:20px;
 }
 .owner-panel-head{
@@ -103,7 +111,8 @@
   gap:14px; flex-wrap:wrap;
   padding:14px 16px;
   border:1px solid var(--line); border-radius:11px;
-  background:rgba(255,255,255,0.012);
+  /* PHASE 3: mode-aware row tint (was white-alpha, invisible in light mode) */
+  background:color-mix(in srgb, var(--ivory) 2%, transparent);
   transition:border-color .18s;
 }
 .owner-hospital-row:hover{ border-color:var(--teal-border); }
@@ -148,7 +157,8 @@
 
 /* ---------- Top-level tab bar (Hospitals / Subscriptions) ---------- */
 .owner-tabbar{
-  display:flex; gap:6px; background:var(--bg-card); border:1px solid var(--line);
+  /* PHASE 3: glass depth pass */
+  display:flex; gap:6px; background:var(--glass-bg); border:1px solid var(--glass-border);
   border-radius:11px; padding:4px; margin-bottom:20px; width:fit-content;
 }
 .owner-tab{
@@ -165,7 +175,8 @@
   gap:14px; flex-wrap:wrap;
   padding:14px 16px;
   border:1px solid var(--line); border-radius:11px;
-  background:rgba(255,255,255,0.012);
+  /* PHASE 3: mode-aware row tint (was white-alpha) */
+  background:color-mix(in srgb, var(--ivory) 2%, transparent);
   margin-bottom:10px;
 }
 .owner-list-row:last-child{ margin-bottom:0; }
