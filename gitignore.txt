@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+.env.local
+
+# Server secrets and local runtime artifacts (recovered from phase0-spike hygiene rules, Stage 0B)
+tls/*
+!tls/.gitkeep
+backups/
+*.dump
+*.key
+*.pem
+*.log
