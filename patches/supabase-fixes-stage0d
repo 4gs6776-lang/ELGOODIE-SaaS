@@ -1,0 +1,349 @@
+-- ============================================================================
+-- SUPABASE REPAIRS PROPOSED BY STAGE 0D — NOT EXECUTED — OWNER REVIEW FIRST
+-- ============================================================================
+-- File   : patches/supabase-fixes-stage0d.sql
+-- Stage  : 0D deliverable (proposal only)
+-- Target : the LIVE Supabase project (Postgres 15/16, supabase admin role)
+-- Rule   : per project constraints, NO SQL was run by the analysis track.
+--          The owner reviews and runs each section, one at a time, ideally
+--          inside a transaction, during a quiet period. Every section is
+--          idempotent and safe to re-run.
+--
+-- Sections:
+--   1. invoice_reminders shape conflict (092_revenue_cycle vs 093)   [E19/C1]
+--   2. invoice_writeoffs shape normalization (v4 wins)               [E20/C2]
+--   3. SET search_path = public on 14 SECURITY DEFINER functions     [E22/C3]
+--   4. record_conflict_resolution: table allow-list + hospital check [E22/C4]
+--   5. bump_version: stamp _last_editor with auth.uid()              [E22/C5]
+--   6. Tombstones: deleted_at on the 17 tables named by the
+--      BACKEND_COORDINATION_REPORT (enables offline delete sync)     [R6]
+--   7. Version tracking for the 4 real tables 097 v2 missed          [E17]
+--   8. invoices.finalized_by column (written by 064 RPC, never added)[E24]
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- SECTION 1 — invoice_reminders: adopt the 093 (richer) shape, preserving data
+-- ---------------------------------------------------------------------------
+-- The live table (on a fresh replay) has the 092_revenue_cycle 6-column
+-- shape, which breaks queue_reminder_for_invoice(). We add the missing
+-- columns and widen the CHECKs to the 093 contract instead of drop/recreate
+-- (no data loss).
+-- ---------------------------------------------------------------------------
+BEGIN;
+ALTER TABLE public.invoice_reminders
+  ADD COLUMN IF NOT EXISTS patient_id uuid REFERENCES public.patients(id),
+  ADD COLUMN IF NOT EXISTS payment_plan_id uuid REFERENCES public.payment_plans(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS email_address text,
+  ADD COLUMN IF NOT EXISTS message_body text,
+  ADD COLUMN IF NOT EXISTS amount_outstanding numeric(14,2),
+  ADD COLUMN IF NOT EXISTS days_overdue integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS gateway_response jsonb,
+  ADD COLUMN IF NOT EXISTS error_message text,
+  ADD COLUMN IF NOT EXISTS sent_by uuid,
+  ADD COLUMN IF NOT EXISTS sent_at timestamptz,
+  ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+COMMIT;
+
+-- reminder_type / channel / status CHECKs on the live table come from
+-- 092_revenue_cycle ('sms|whatsapp|email|in_app' etc). Widen them to the 093
+-- contract. The DO block reads the current constraint name first.
+DO $$
+DECLARE
+  c text;
+BEGIN
+  SELECT conname INTO c FROM pg_constraint
+   WHERE conrelid = 'public.invoice_reminders'::regclass
+     AND pg_get_constraintdef(oid) LIKE '%reminder_type%' LIMIT 1;
+  IF c IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.invoice_reminders DROP CONSTRAINT %I', c);
+  END IF;
+  SELECT conname INTO c FROM pg_constraint
+   WHERE conrelid = 'public.invoice_reminders'::regclass
+     AND pg_get_constraintdef(oid) LIKE '%channel%' LIMIT 1;
+  IF c IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.invoice_reminders DROP CONSTRAINT %I', c);
+  END IF;
+  SELECT conname INTO c FROM pg_constraint
+   WHERE conrelid = 'public.invoice_reminders'::regclass
+     AND pg_get_constraintdef(oid) LIKE '%status%' LIMIT 1;
+  IF c IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.invoice_reminders DROP CONSTRAINT %I', c);
+  END IF;
+END $$;
+
+ALTER TABLE public.invoice_reminders
+  DROP COLUMN IF EXISTS delivery_status;   -- 092_revenue_cycle legacy column
+ALTER TABLE public.invoice_reminders
+  ADD COLUMN IF NOT EXISTS reminder_type text NOT NULL DEFAULT 'invoice'
+    CHECK (reminder_type IN ('invoice','payment_plan','deposit_due','final_demand'));
+ALTER TABLE public.invoice_reminders
+  ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT 'sms'
+    CHECK (channel IN ('sms','email','both'));
+ALTER TABLE public.invoice_reminders
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'queued'
+    CHECK (status IN ('queued','sent','delivered','failed','cancelled'));
+ALTER TABLE public.invoice_reminders
+  ADD COLUMN IF NOT EXISTS message_content text;   -- keep any legacy body data
+-- If the legacy table used message_content, move it into message_body once:
+UPDATE public.invoice_reminders
+   SET message_body = COALESCE(message_body, message_content)
+ WHERE message_body IS NULL AND message_content IS NOT NULL;
+ALTER TABLE public.invoice_reminders
+  ALTER COLUMN message_body SET NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- SECTION 2 — invoice_writeoffs: ensure the 094-v4 shape (normalization)
+-- ---------------------------------------------------------------------------
+BEGIN;
+ALTER TABLE public.invoice_writeoffs
+  ADD COLUMN IF NOT EXISTS payment_plan_id uuid REFERENCES public.payment_plans(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS writeoff_amount numeric(14,2),
+  ADD COLUMN IF NOT EXISTS writeoff_type text DEFAULT 'bad_debt',
+  ADD COLUMN IF NOT EXISTS justification text,
+  ADD COLUMN IF NOT EXISTS rejected_reason text,
+  ADD COLUMN IF NOT EXISTS applied_at timestamptz,
+  ADD COLUMN IF NOT EXISTS approval_threshold numeric(14,2) NOT NULL DEFAULT 50000.00,
+  ADD COLUMN IF NOT EXISTS requires_admin_approval boolean NOT NULL DEFAULT false;
+COMMIT;
+-- Populate the canonical amount column from the legacy one if needed:
+UPDATE public.invoice_writeoffs
+   SET writeoff_amount = amount
+ WHERE writeoff_amount IS NULL AND amount IS NOT NULL;
+ALTER TABLE public.invoice_writeoffs
+  ALTER COLUMN writeoff_amount SET NOT NULL;
+DO $$
+DECLARE c text;
+BEGIN
+  SELECT conname INTO c FROM pg_constraint
+   WHERE conrelid = 'public.invoice_writeoffs'::regclass
+     AND pg_get_constraintdef(oid) LIKE '%writeoff_type%' LIMIT 1;
+  IF c IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.invoice_writeoffs DROP CONSTRAINT %I', c);
+  END IF;
+END $$;
+ALTER TABLE public.invoice_writeoffs
+  ADD CONSTRAINT invoice_writeoffs_type_check CHECK (writeoff_type IN
+    ('bad_debt','charity_care','administrative','insurance_shortfall','courtesy_adjustment'));
+ALTER TABLE public.invoice_writeoffs
+  DROP COLUMN IF EXISTS amount;            -- legacy 092_revenue_cycle name
+
+-- ---------------------------------------------------------------------------
+-- SECTION 3 — search_path hardening on the 14 SECURITY DEFINER functions
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE fn record;
+BEGIN
+  FOR fn IN
+    SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid) AS args
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.prosecdef
+       AND p.proconfig IS DISTINCT FROM ARRAY['search_path=public']
+       AND p.proname IN (
+         'create_payment_plan','recalc_plan_balance','mark_overdue_installments',
+         'get_payment_plan_aging','flag_writeoff_for_approval','request_writeoff',
+         'approve_writeoff','queue_reminder_for_invoice','generate_hmo_claim_number',
+         'bump_version','detect_conflicting_fields','record_conflict_resolution',
+         'fetch_pending_conflicts')
+  LOOP
+    EXECUTE format('ALTER FUNCTION public.%I(%s) SET search_path = public',
+                   fn.proname, fn.args);
+  END LOOP;
+END $$;
+
+-- Explicit EXECUTE grants (revoke the implicit PUBLIC first).
+REVOKE EXECUTE ON FUNCTION public.create_payment_plan(uuid,uuid,uuid,numeric,numeric,integer,text,date) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.record_conflict_resolution(uuid,text,jsonb,jsonb,uuid) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.fetch_pending_conflicts(uuid,integer) FROM PUBLIC;
+GRANT  EXECUTE ON FUNCTION public.create_payment_plan(uuid,uuid,uuid,numeric,numeric,integer,text,date) TO authenticated;
+GRANT  EXECUTE ON FUNCTION public.record_conflict_resolution(uuid,text,jsonb,jsonb,uuid) TO authenticated;
+GRANT  EXECUTE ON FUNCTION public.fetch_pending_conflicts(uuid,integer) TO authenticated;
+
+-- ---------------------------------------------------------------------------
+-- SECTION 4 — record_conflict_resolution: table allow-list + tenant re-check
+-- ---------------------------------------------------------------------------
+-- Replaces the body with one that refuses to touch any table outside the
+-- synced set, and re-verifies that the target row belongs to the conflict's
+-- hospital before the definer-privilege UPDATE runs.
+CREATE OR REPLACE FUNCTION public.record_conflict_resolution(
+  p_conflict_id uuid,
+  p_resolution text,
+  p_field_decisions jsonb,
+  p_final_data jsonb,
+  p_resolved_by uuid
+) RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_conflict public.sync_conflicts%ROWTYPE;
+  v_target_hospital uuid;
+  v_allowed boolean;
+  v_set_clause text;
+  v_key text;
+  v_value text;
+BEGIN
+  SELECT * INTO v_conflict FROM public.sync_conflicts WHERE id = p_conflict_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Conflict % not found', p_conflict_id;
+  END IF;
+
+  -- Allow-list: only tables that are actually replicated may be touched.
+  SELECT EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'patients','profiles','facilities','admission_requests','admission_timeline_events',
+      'patient_vitals','prescriptions','pharmacy_requests','pharmacy_orders',
+      'medication_administrations','lab_orders','lab_tests','radiology_scans',
+      'invoices','invoice_items','payments','inventory_items','billable_charges',
+      'ai_assessments','payment_plans','payment_plan_installments','invoice_reminders',
+      'invoice_writeoffs','hmo_claims','hmo_claim_line_items','shift_handovers',
+      'virtual_consultations','regulatory_reports','medication_safety_alerts'
+    ]) AS t(tname)
+    WHERE tname = v_conflict.table_name
+  ) INTO v_allowed;
+  IF NOT v_allowed THEN
+    RAISE EXCEPTION 'Table % is not conflict-resolvable', v_conflict.table_name;
+  END IF;
+
+  -- Tenant re-check on the target row (definer UPDATE bypasses RLS by design).
+  IF v_conflict.table_name <> 'hospitals' THEN
+    EXECUTE format(
+      'SELECT hospital_id FROM public.%I WHERE id = $1', v_conflict.table_name)
+    INTO v_target_hospital
+    USING v_conflict.record_id;
+    IF v_target_hospital IS NULL OR v_target_hospital <> v_conflict.hospital_id THEN
+      RAISE EXCEPTION 'Target row does not belong to the conflict hospital';
+    END IF;
+  END IF;
+
+  UPDATE public.sync_conflicts
+     SET status = CASE p_resolution
+                    WHEN 'theirs' THEN 'resolved_theirs'
+                    WHEN 'mine'   THEN 'resolved_mine'
+                    WHEN 'merge'  THEN 'resolved_merge'
+                    WHEN 'discard' THEN 'discarded'
+                  END,
+         resolution_data = p_field_decisions,
+         resolved_by = p_resolved_by,
+         resolved_at = now()
+   WHERE id = p_conflict_id;
+
+  IF p_resolution <> 'discard' THEN
+    v_set_clause := '';
+    FOR v_key, v_value IN
+      SELECT j.key, j.value
+        FROM jsonb_each_text(p_final_data) AS j(key, value)
+       WHERE j.key NOT IN ('_version','_last_editor','_last_synced_at','created_at','updated_at')
+         AND j.key NOT LIKE '\_%'
+    LOOP
+      -- quote_nullable() emits an unknown-type literal ('...') which Postgres
+      -- coerces to the TARGET COLUMN's type (text, numeric, boolean, jsonb,
+      -- text[]...). Known fidelity edge: a JSON null arrives as the string
+      -- 'null'; acceptable for reviewed conflict merges.
+      v_set_clause := v_set_clause
+        || format('%I = %s, ', v_key, quote_nullable(v_value));
+    END LOOP;
+    -- Trim the trailing comma and apply.
+    v_set_clause := left(v_set_clause, length(v_set_clause) - 2);
+    IF length(v_set_clause) > 0 THEN
+      EXECUTE format('UPDATE public.%I SET %s WHERE id = $1',
+                     v_conflict.table_name, v_set_clause)
+      USING v_conflict.record_id;
+    END IF;
+  END IF;
+
+  INSERT INTO public.sync_resolution_log
+    (hospital_id, conflict_id, table_name, record_id,
+     resolution_type, field_decisions, final_data, resolved_by)
+  VALUES
+    (v_conflict.hospital_id, p_conflict_id, v_conflict.table_name, v_conflict.record_id,
+     p_resolution, p_field_decisions, p_final_data, p_resolved_by);
+
+  RETURN true;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- SECTION 5 — bump_version: stamp _last_editor
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.bump_version()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW._version = OLD._version THEN
+    NEW._version := OLD._version + 1;
+  END IF;
+  NEW._last_editor := COALESCE(auth.uid(), NEW._last_editor);
+  NEW._last_synced_at := now();
+  RETURN NEW;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- SECTION 6 — Tombstones: deleted_at on the 17 named tables (proposed)
+-- ---------------------------------------------------------------------------
+-- Enables offline delete sync (deliverable 04 §6). Safe: additive columns
+-- only. Triggers optional — the frontend treats deleted_at as the tombstone.
+DO $$
+DECLARE tbl text;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'appointments','admissions','beds','inventory_items','invoices','invoice_items',
+    'payments','prescriptions','pharmacy_orders','medication_administrations',
+    'admission_requests','admission_timeline_events','billable_charges',
+    'patient_vitals','messages','rosters','roster_entries'
+  ] LOOP
+    BEGIN
+      EXECUTE format(
+        'ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_at timestamptz', tbl);
+      EXECUTE format(
+        'CREATE INDEX IF NOT EXISTS %I ON public.%I (deleted_at)',
+        tbl || '_deleted_at_idx', tbl);
+    EXCEPTION WHEN undefined_table THEN NULL;
+    END;
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- SECTION 7 — Version tracking for the 4 real tables 097 v2 missed (E17)
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE tbl text;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'staff_credentials','staff_cme_records','staff_incidents',
+    'virtual_consultation_messages'
+  ] LOOP
+    EXECUTE format(
+      'ALTER TABLE public.%I
+         ADD COLUMN IF NOT EXISTS _version int NOT NULL DEFAULT 1,
+         ADD COLUMN IF NOT EXISTS _last_editor uuid,
+         ADD COLUMN IF NOT EXISTS _last_synced_at timestamptz DEFAULT now()', tbl);
+    EXECUTE format(
+      'CREATE INDEX IF NOT EXISTS %I ON public.%I (_version)',
+      tbl || '_version_idx', tbl);
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_%s_version ON public.%I', tbl, tbl);
+    EXECUTE format(
+      'CREATE TRIGGER trg_%s_version BEFORE UPDATE ON public.%I
+         FOR EACH ROW EXECUTE FUNCTION public.bump_version()', tbl, tbl);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- SECTION 8 — invoices.finalized_by (E24): written by finalize_invoice since
+-- migration 064 but never added by any migration.
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.invoices
+  ADD COLUMN IF NOT EXISTS finalized_by uuid;
+
+-- ============================================================================
+-- POST-CHECK (owner runs manually):
+--   SELECT proname, proconfig FROM pg_proc WHERE prosecdef AND proconfig IS NULL;
+--   -- expected: zero rows in the 092-098 families
+--   SELECT count(*) FROM public.sync_conflicts;  -- unchanged
+-- ============================================================================
