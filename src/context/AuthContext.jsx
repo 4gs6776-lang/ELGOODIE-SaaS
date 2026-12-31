@@ -30,6 +30,26 @@ const PROFILE_COLUMNS = [
   'active',
   'facility_id',
 ].join(',')
+// --- Stage 0D FIX: offline session cache -----------------------------
+const AUTH_CACHE_KEY = 'gmh.auth.cache.v1'
+
+function readAuthCache(){
+  try {
+    const raw = localStorage.getItem(AUTH_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    // Refuse caches older than 7 days (stale staff lists/hospital rows).
+    if (!parsed?.savedAt || (Date.now() - new Date(parsed.savedAt).getTime()) > 7 * 24 * 3600 * 1000) return null
+    return parsed
+  } catch { return null }
+}
+
+function writeAuthCache(patch){
+  try {
+    const next = { ...readAuthCache(), ...patch, savedAt: new Date().toISOString() }
+    localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(next))
+  } catch { /* storage full/blocked — offline restore is best-effort */ }
+}
 
 // =====================================================================
 // AUTH PROVIDER
@@ -87,6 +107,27 @@ export function AuthProvider({ children }){
         await wait(700)
         return loadProfileAndHospital(userId, attempt + 1)
       }
+            // Stage 0D FIX: offline cold start — restore last known profile/hospital.
+      const cached = readAuthCache()
+      if (cached?.profile?.id === userId) {
+        console.warn('AuthContext: could not reach Supabase — restoring cached profile/hospital for offline mode.')
+        setProfile(cached.profile)
+        setUserRole(cached.profile.role)
+        if (cached.profile.role === 'owner' && !cached.profile.hospital_id) {
+          setOwnerHospitals(cached.ownerHospitals || [])
+          if (cached.selectedHospitalId && cached.hospital) {
+            setOwnerSelectedHospitalId(cached.selectedHospitalId)
+            setHospital(cached.hospital)
+            previousHospitalRef.current = cached.hospital.id
+          } else {
+            setHospital(null)
+          }
+        } else {
+          setHospital(cached.hospital || null)
+          previousHospitalRef.current = cached.hospital?.id || null
+        }
+        return
+      }
       setProfile(null)
       setHospital(null)
       return
@@ -102,6 +143,7 @@ export function AuthProvider({ children }){
 
     setProfile(profileData)
     setUserRole(profileData.role)
+    writeAuthCache({ profile: profileData })
 
     // FIX: owner hospital selection. If the profile is an owner
     // with no hospital_id, load the list of hospitals they can
@@ -173,6 +215,7 @@ export function AuthProvider({ children }){
         .order('name', { ascending: true })
       if (!error && Array.isArray(data)) {
         setOwnerHospitals(data)
+        writeAuthCache({ ownerHospitals: data })
       }
     } catch (err) {
       console.error('Could not load owner hospitals:', err)
@@ -190,6 +233,7 @@ export function AuthProvider({ children }){
       setHospital(null)
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('gmh.owner.selectedHospitalId')
+              localStorage.removeItem(AUTH_CACHE_KEY)
       }
       return
     }
@@ -231,6 +275,7 @@ export function AuthProvider({ children }){
         setOwnerSelectedHospitalId(null)
         if (typeof localStorage !== 'undefined') {
           localStorage.removeItem('gmh.owner.selectedHospitalId')
+                localStorage.removeItem(AUTH_CACHE_KEY)
         }
         clearUserRole()
         setLoading(false)
@@ -256,6 +301,7 @@ export function AuthProvider({ children }){
     setOwnerSelectedHospitalId(null)
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('gmh.owner.selectedHospitalId')
+            localStorage.removeItem(AUTH_CACHE_KEY)
     }
     await supabase.auth.signOut()
   }
