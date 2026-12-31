@@ -105,8 +105,9 @@ function stripMetadataForWrite(record) {
   delete out._syncErrorMessage;
   delete out._syncErrorKind;
   delete out._deleted;
-  delete out.table_name;
-  delete out.hospital_id;
+    delete out.table_name;
+  // hospital_id must NOT be stripped: every server permission rule checks it,
+  // and a new row without it can never be saved to the cloud.
   delete out.created_at;
   delete out.updated_at;
   return out;
@@ -126,17 +127,11 @@ function stripMetadataForWrite(record) {
 
 import { useState, useEffect } from 'react';
 
-const DB_NAME = 'HospitalOfflineDB';
-const DB_VERSION = 3;
-const STORE_NAME = 'offline_records';
+import { openDB } from './useOfflineTable';
 
-function openDBSync() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
+// Backwards-compatible alias: everything below still calls openDBSync(),
+// but it now resolves to the shared v5 opener (same store, same indexes).
+const openDBSync = openDB;
 
 export function useSyncHealth(hospitalId) {
   const [pendingCount, setPendingCount] = useState(0);
