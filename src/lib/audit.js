@@ -1,5 +1,7 @@
 import { supabase } from './supabaseClient'
+import { openDB } from './useOfflineTable'
 
+const OFFLINE_STORE = 'offline_records'
 // =====================================================================
 // GOODIE-MEDHUB — Audit trail helper (Stage 1)
 //
@@ -51,12 +53,59 @@ export async function writeAudit({
     if (error) {
       // Common expected cause before migration 007 has been applied:
       // the table simply does not exist yet (PGRST205).
-      console.warn('writeAudit could not save audit event:', error.message)
+           console.warn('writeAudit could not save audit event:', error.message)
+      // A plain network failure must not destroy the trail — park it locally.
+      const parked = await parkAuditEventOffline(payload)
+      if (parked) return true
       return false
     }
     return true
-  } catch (err) {
+   } catch (err) {
     console.warn('writeAudit failed:', err?.message || err)
+    const parked = await parkAuditEventOffline({
+      hospital_id: hospitalId,
+      facility_id: facilityId || null,
+      actor_id: actor?.id || null,
+      actor_role: actor?.role || null,
+      actor_name: actor?.full_name || null,
+      action,
+      entity_type: entityType,
+      entity_id: entityId || null,
+      patient_id: patientId || null,
+      summary: summary || null,
+      metadata,
+    })
+    return parked
+  }
+}
+
+async function parkAuditEventOffline(payload) {
+  try {
+    if (!payload?.hospital_id) return false
+    if (typeof window === 'undefined' || !window.indexedDB) return false
+    const db = await openDB()
+    const record = {
+      id: (crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`),
+      ...payload,
+      table_name: 'audit_events',
+      hospital_id: payload.hospital_id,
+      _synced: false,
+      _deleted: false,
+      _syncError: false,
+      _syncErrorMessage: null,
+      _syncErrorKind: null,
+      _syncAttempts: 0,
+      created_at: payload.created_at || new Date().toISOString(),
+    }
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(OFFLINE_STORE, 'readwrite')
+      tx.objectStore(OFFLINE_STORE).put(record)
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+    })
+    return true
+  } catch (err) {
+    console.warn('Could not park audit event offline:', err?.message || err)
     return false
   }
 }
