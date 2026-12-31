@@ -70,7 +70,7 @@ function tableSyncRank(tableName) {
 // OPEN INDEXED DB
 // ============================================================
 
-function openDB() {
+export function openDB() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) {
       reject(new Error('IndexedDB is not supported by this browser.'))
