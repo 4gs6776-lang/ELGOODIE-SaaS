@@ -21,6 +21,12 @@ import {
   isOptimisticLockError,
   isNewer,
 } from './conflictResolver';
+// FIX (Stage 0D): reuse the ONE shared IndexedDB opener from useOfflineTable.
+// This file used to declare its own DB_NAME/DB_VERSION(3)/openDBSync() which
+// threw VersionError on every device whose database is already at v5 —
+// useSyncHealth, getQueueStats, retryRecord and discardPendingRecord then
+// silently never worked. Importing the shared opener also guarantees the
+// store + its indexes exist before we read from them.
 
 // ============================================================
 // VERSION-AWARE UPSERT
@@ -105,9 +111,11 @@ function stripMetadataForWrite(record) {
   delete out._syncErrorMessage;
   delete out._syncErrorKind;
   delete out._deleted;
-    delete out.table_name;
-  // hospital_id must NOT be stripped: every server permission rule checks it,
-  // and a new row without it can never be saved to the cloud.
+  delete out.table_name;
+  // FIX (Stage 0D): hospital_id must NOT be stripped. Every RLS policy on
+  // the server checks hospital_id, and an upsert that INSERTS a new row
+  // without it fails with a not-null violation. The old version deleted it,
+  // so any versionAwareUpsert of a not-yet-persisted row could never sync.
   delete out.created_at;
   delete out.updated_at;
   return out;

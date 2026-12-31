@@ -1,7 +1,13 @@
 import { supabase } from './supabaseClient'
+// Stage 0D FIX: audit rows written while offline used to be dropped on the
+// floor (the direct insert failed and the event vanished). We now reuse the
+// SAME IndexedDB opener the offline sync layer uses, so a failed/offline
+// audit write is parked in the offline queue and drains with it.
+// (No circular import: useOfflineTable never imports audit.js.)
 import { openDB } from './useOfflineTable'
 
 const OFFLINE_STORE = 'offline_records'
+
 // =====================================================================
 // GOODIE-MEDHUB — Audit trail helper (Stage 1)
 //
@@ -53,14 +59,15 @@ export async function writeAudit({
     if (error) {
       // Common expected cause before migration 007 has been applied:
       // the table simply does not exist yet (PGRST205).
-           console.warn('writeAudit could not save audit event:', error.message)
-      // A plain network failure must not destroy the trail — park it locally.
+      console.warn('writeAudit could not save audit event:', error.message)
+      // Stage 0D FIX: a plain network failure must not destroy the trail.
+      // Park the row locally (it drains with the normal sync queue).
       const parked = await parkAuditEventOffline(payload)
       if (parked) return true
       return false
     }
     return true
-   } catch (err) {
+  } catch (err) {
     console.warn('writeAudit failed:', err?.message || err)
     const parked = await parkAuditEventOffline({
       hospital_id: hospitalId,
@@ -79,6 +86,16 @@ export async function writeAudit({
   }
 }
 
+// ---------------------------------------------------------------------
+// Stage 0D FIX — OFFLINE AUDIT PARKING
+//
+// Saves one audit_events row into the app's existing offline queue store
+// ('offline_records' in IndexedDB 'HospitalOfflineDB' v5) with the same
+// _synced/_deleted bookkeeping fields flushTableQueue() expects. The row
+// is flushed to Supabase by the normal queue drain (mount flush, online
+// event, 60s retry timer, logout flush) — no extra timers needed here.
+// Never throws: an audit failure must never block the clinical action.
+// ---------------------------------------------------------------------
 async function parkAuditEventOffline(payload) {
   try {
     if (!payload?.hospital_id) return false

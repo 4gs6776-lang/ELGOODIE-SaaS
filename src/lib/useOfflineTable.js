@@ -70,6 +70,11 @@ function tableSyncRank(tableName) {
 // OPEN INDEXED DB
 // ============================================================
 
+// EXPORTED: useOfflineTable.syncPatch.js reuses this exact opener so the
+// whole app opens IndexedDB at ONE version (5) with the same index setup.
+// The syncPatch previously opened the DB at v3 with its own opener, which
+// threw VersionError on every device already at v5 and silently killed
+// useSyncHealth / the queue viewer / conflict polling.
 export function openDB() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) {
