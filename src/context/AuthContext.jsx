@@ -30,7 +30,19 @@ const PROFILE_COLUMNS = [
   'active',
   'facility_id',
 ].join(',')
-// --- Stage 0D FIX: offline session cache -----------------------------
+
+// =====================================================================
+// Stage 0D FIX — OFFLINE SESSION CACHE
+//
+// Reloading the app while offline used to leave profile=null and
+// hospital=null (loadProfileAndHospital could not reach Supabase), so
+// every module rendered with no data context even though IndexedDB held
+// a full offline copy. We now persist the last successfully loaded
+// profile/hospital/owner list in localStorage and restore it when the
+// live load fails. This cache is a convenience copy only — authorization
+// still happens on the server; offline reads are tenant-filtered by the
+// hospital_id already stamped on every IndexedDB row.
+// =====================================================================
 const AUTH_CACHE_KEY = 'gmh.auth.cache.v1'
 
 function readAuthCache(){
@@ -107,7 +119,9 @@ export function AuthProvider({ children }){
         await wait(700)
         return loadProfileAndHospital(userId, attempt + 1)
       }
-            // Stage 0D FIX: offline cold start — restore last known profile/hospital.
+      // Stage 0D FIX: offline (or unreachable) cold start. Restore the last
+      // known profile/hospital from localStorage instead of rendering with
+      // no data context. A live refresh will overwrite this on reconnect.
       const cached = readAuthCache()
       if (cached?.profile?.id === userId) {
         console.warn('AuthContext: could not reach Supabase — restoring cached profile/hospital for offline mode.')
@@ -143,6 +157,7 @@ export function AuthProvider({ children }){
 
     setProfile(profileData)
     setUserRole(profileData.role)
+    // Stage 0D FIX: remember this profile so an offline reload can restore it.
     writeAuthCache({ profile: profileData })
 
     // FIX: owner hospital selection. If the profile is an owner
@@ -201,6 +216,8 @@ export function AuthProvider({ children }){
     }
     previousHospitalRef.current = hospitalId
     setHospital(hospitalData || null)
+    // Stage 0D FIX: keep the offline session cache in step.
+    writeAuthCache({ hospital: hospitalData || null })
   }
 
   // FIX: owner hospital selection — load the list of hospitals the
@@ -215,6 +232,7 @@ export function AuthProvider({ children }){
         .order('name', { ascending: true })
       if (!error && Array.isArray(data)) {
         setOwnerHospitals(data)
+        // Stage 0D FIX: cache the owner hospital list for offline reloads.
         writeAuthCache({ ownerHospitals: data })
       }
     } catch (err) {
@@ -233,7 +251,6 @@ export function AuthProvider({ children }){
       setHospital(null)
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('gmh.owner.selectedHospitalId')
-              localStorage.removeItem(AUTH_CACHE_KEY)
       }
       return
     }
@@ -241,6 +258,8 @@ export function AuthProvider({ children }){
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('gmh.owner.selectedHospitalId', hospitalId)
     }
+    // Stage 0D FIX: remember the selection id so offline restore can resolve it.
+    writeAuthCache({ selectedHospitalId: hospitalId })
     await loadHospitalById(hospitalId)
   }
 
@@ -275,7 +294,6 @@ export function AuthProvider({ children }){
         setOwnerSelectedHospitalId(null)
         if (typeof localStorage !== 'undefined') {
           localStorage.removeItem('gmh.owner.selectedHospitalId')
-                localStorage.removeItem(AUTH_CACHE_KEY)
         }
         clearUserRole()
         setLoading(false)
@@ -301,7 +319,9 @@ export function AuthProvider({ children }){
     setOwnerSelectedHospitalId(null)
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('gmh.owner.selectedHospitalId')
-            localStorage.removeItem(AUTH_CACHE_KEY)
+      // Stage 0D FIX: a new user must never inherit the previous user's
+      // cached profile/hospital — clear the offline auth cache on sign-out.
+      localStorage.removeItem(AUTH_CACHE_KEY)
     }
     await supabase.auth.signOut()
   }
