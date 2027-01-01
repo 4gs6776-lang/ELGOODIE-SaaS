@@ -6,7 +6,7 @@
 //
 //   #lg-panel       large cards and panels
 //   #lg-tile        KPI tiles and small cards
-//   #liquid-refraction   kept so older glass.css rules keep working
+//   #liquid-refraction   kept so older glass rules keep working
 //
 // Each filter reads a displacement map: neutral grey in the middle of the
 // card (nothing moves) and a narrow band along the edges where the
