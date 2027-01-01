@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   ResponsiveContainer, ComposedChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts'
-import { useTheme } from '../../../context/ThemeContext'
 
 // =====================================================================
 // Small reusable pieces for the hospital overview. Nothing in here
@@ -26,42 +25,41 @@ export function useReducedMotion() {
   return reduced
 }
 
-// Returns the current theme mode ('light' | 'dark') for chart colour
-// selection. Reads from the React ThemeContext — no MutationObserver.
-//
-// CRITICAL ARCHITECTURE FIX (vs the previous reload loop):
-//   The old version of this hook used a MutationObserver on <html>'s
-//   class attribute. When ThemeProvider.applyThemeToDOM() toggled the
-//   `light-mode` class, the MutationObserver fired → setMode →
-//   re-render → framer-motion re-evaluated → ThemeProvider re-rendered
-//   → applyThemeToDOM ran again → MutationObserver fired again →
-//   infinite render loop → browser reloaded forever.
-//
-//   This version reads `themeMode` directly from the React context
-//   (useTheme()). No DOM observation. No feedback loop possible.
-//   The hook is also a no-op component (no useState, no useEffect,
-//   no observer) so it adds zero render overhead.
-//
-//   If ThemeProvider is not mounted (e.g., during testing), it falls
-//   back to 'dark' (the default).
+// Watches the existing "light-mode" class on <html> (set by the app's
+// theme toggle) so chart colours can follow the theme without a second
+// theme system.
 export function useThemeMode() {
-  const { themeMode } = useTheme()
-  return themeMode || 'dark'
+  const read = () => (document.documentElement.classList.contains('light-mode') ? 'light' : 'dark')
+  const [mode, setMode] = useState(read)
+  useEffect(() => {
+    const obs = new MutationObserver(() => setMode(read()))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => obs.disconnect()
+  }, [])
+  return mode
 }
 
 export const PALETTE = {
-  // 4B-1 C3: chart colours mirror the re-tuned --hd-* tone family in
-  // hospital-dash.css (teal/emerald anchors + supporting hues), so the
-  // recharts charts and the CSS-drawn charts share one palette again.
-  dark: { blue: '#59A8FF', cyan: '#00E0D0', purple: '#9B8CFF', pink: '#F58CD6', amber: '#F6C552', green: '#2BE39F', grid: 'rgba(255,255,255,.06)', axis: '#8D909A' },
-  light: { blue: '#2563EB', cyan: '#0A9BA0', purple: '#6244C4', pink: '#C2418F', amber: '#B8860E', green: '#0FA875', grid: '#E4E7EE', axis: '#5E6675' },
+  dark: { blue: '#4169FF', cyan: '#2BE4C4', purple: '#9333EA', pink: '#F044B8', amber: '#F5C451', green: '#34D399', grid: '#1B1B24', axis: '#92929D' },
+  light: { blue: '#3052E0', cyan: '#0E9C85', purple: '#7E22CE', pink: '#D6258F', amber: '#C98A0B', green: '#0F9F6E', grid: '#E4E7EE', axis: '#5E6675' },
 }
+
 export const nf = new Intl.NumberFormat('en-NG')
+// Currency formatter for the hospital overview.
+//
+// Missing values are NOT zero — they are unknown. Mixing "no data" into
+// "₦0" made empty months look like free months on the finance panel.
+//   null / undefined / NaN / Infinity  →  "—"      (nothing to show)
+//   "" / "   " (empty/blank strings)   →  "—"      (nothing entered yet)
+//   0 / "0" (genuine zero)             →  "₦0"     (a real zero balance)
+//   "1500" / 1500 / 1500.4             →  "₦1,500" (formatted as before)
 export const money = (n) => {
-  // 4B-1: missing data is not zero — null/undefined/non-finite renders as
-  // an em-dash; a genuine 0 still renders as ₦0 ("zero stays zero").
-  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—'
-  return '₦' + nf.format(Math.round(Number(n)))
+  if (n === null || n === undefined) return '—'
+  const raw = typeof n === 'string' ? n.trim() : n
+  if (raw === '') return '—'
+  const num = Number(raw)
+  if (!Number.isFinite(num)) return '—'
+  return '₦' + nf.format(Math.round(num))
 }
 
 // ---- animated number ----------------------------------------------
@@ -71,17 +69,29 @@ export const money = (n) => {
 // prefers reduced motion.
 export function useCountUp(target, ready, duration = 800) {
   const reduced = useReducedMotion()
-  const [shown, setShown] = useState(0)
-  const shownRef = useRef(0)
+  // null/undefined = "no data" (e.g. no beds configured) — preserved as
+  // null so the formatter can render "—" instead of a fake zero.
+  const [shown, setShown] = useState(target === null || target === undefined ? null : 0)
+  const shownRef = useRef(target === null || target === undefined ? null : 0)
   useEffect(() => {
     if (!ready) return undefined
-    const to = Number.isFinite(Number(target)) ? Number(target) : 0
+    if (target === null || target === undefined) {
+      shownRef.current = null
+      setShown(null)
+      return undefined
+    }
+    const to = Number.isFinite(Number(target)) ? Number(target) : null
+    if (to === null) {
+      shownRef.current = null
+      setShown(null)
+      return undefined
+    }
     if (reduced || to === shownRef.current) {
       shownRef.current = to
       setShown(to)
       return undefined
     }
-    const from = shownRef.current
+    const from = shownRef.current === null ? 0 : shownRef.current
     const t0 = performance.now()
     let raf
     const step = (now) => {
@@ -98,7 +108,7 @@ export function useCountUp(target, ready, duration = 800) {
   return shown
 }
 
-export function AnimatedNumber({ value, ready, format = (n) => nf.format(n) }) {
+export function AnimatedNumber({ value, ready, format = (n) => (n === null || n === undefined ? '—' : nf.format(n)) }) {
   const v = useCountUp(value, ready)
   return <span className="hd-num">{ready ? format(v) : '—'}</span>
 }
@@ -274,28 +284,6 @@ function useIntroAnimation() {
 }
 
 // ---- main activity chart (several lines, one gradient-filled lead) ----
-// Measures its box and hands real pixel sizes to the chart, so the chart always
-// fills the card (width and height) even when percentage heights cannot resolve.
-function ChartBox({ children }) {
-  const ref = useRef(null)
-  const [size, setSize] = useState({ w: 0, h: 0 })
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return undefined
-    const measure = () => {
-      const r = el.getBoundingClientRect()
-      const w = Math.round(r.width); const h = Math.round(r.height)
-      setSize((s) => (s.w === w && s.h === h ? s : { w, h }))
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure) }
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return <div ref={ref} className="hd-chart-fill">{size.w > 0 && size.h > 0 ? children(size.w, size.h) : null}</div>
-}
-
 export function ActivityChart({ series, loading, theme }) {
   const showAnim = useIntroAnimation()
   const colors = PALETTE[theme]
@@ -331,8 +319,8 @@ export function ActivityChart({ series, loading, theme }) {
         ))}
       </div>
       <div className="hd-chart" role="img" aria-label={`Daily counts of ${active.map((s) => s.label).join(', ')}`}>
-        <ChartBox>{(w, h) => (
-          <ComposedChart width={w} height={h} data={rows} margin={{ top: 10, right: 12, bottom: 0, left: -18 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={rows} margin={{ top: 10, right: 12, bottom: 0, left: -18 }}>
             <defs>
               {active.map((s, i) => <AreaGradient key={s.key} id={`${uid}-${s.key}`} color={colors[s.color]} top={i === 0 ? 0.36 : 0.12} />)}
             </defs>
@@ -345,12 +333,12 @@ export function ActivityChart({ series, loading, theme }) {
                 tooltipType="none" activeDot={false} isAnimationActive={showAnim} animationDuration={1300} animationEasing="ease-out" />
             ))}
             {active.map((s) => (
-              <Line key={s.key} className={`hd-glowline hd-glow-${s.color}`} type="monotone" dataKey={s.key} name={s.label} stroke={colors[s.color]} strokeWidth={3}
+              <Line key={s.key} className={`hd-glowline hd-glow-${s.color}`} type="monotone" dataKey={s.key} name={s.label} stroke={colors[s.color]} strokeWidth={2.4}
                 dot={makeDot(colors[s.color], rows.length, showAllDots)} activeDot={{ r: 5.5 }}
                 isAnimationActive={showAnim} animationDuration={1300} animationEasing="ease-out" />
             ))}
           </ComposedChart>
-        )}</ChartBox>
+        </ResponsiveContainer>
       </div>
     </>
   )
@@ -370,8 +358,8 @@ export function GrowthChart({ points, loading, theme, name = 'Total patients', t
   const color = colors[tone]
   return (
     <div className="hd-chart short" role="img" aria-label={`${summary} over the last ${rows.length} days, now ${rows[rows.length - 1].total}`}>
-      <ChartBox>{(w, h) => (
-        <ComposedChart width={w} height={h} data={rows} margin={{ top: 10, right: 12, bottom: 0, left: -18 }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 10, right: 12, bottom: 0, left: -18 }}>
           <defs><AreaGradient id={`${uid}-g`} color={color} top={0.4} /></defs>
           <CartesianGrid stroke={colors.grid} strokeDasharray="2 6" vertical={false} />
           <XAxis dataKey="label" tick={{ fill: colors.axis, fontSize: 11 }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} />
@@ -380,11 +368,11 @@ export function GrowthChart({ points, loading, theme, name = 'Total patients', t
           <Tooltip content={<ChartTip />} cursor={{ stroke: colors.axis, strokeOpacity: 0.3 }} />
           <Area type="monotone" dataKey="total" name={name} stroke="none" fill={`url(#${uid}-g)`} tooltipType="none" activeDot={false}
             isAnimationActive={showAnim} animationDuration={1300} animationEasing="ease-out" />
-          <Line className={`hd-glowline hd-glow-${tone}`} type="monotone" dataKey="total" name={name} stroke={color} strokeWidth={3}
+          <Line className={`hd-glowline hd-glow-${tone}`} type="monotone" dataKey="total" name={name} stroke={color} strokeWidth={2.6}
             dot={makeDot(color, rows.length, rows.length <= 14)} activeDot={{ r: 5.5 }}
             isAnimationActive={showAnim} animationDuration={1300} animationEasing="ease-out" />
         </ComposedChart>
-      )}</ChartBox>
+      </ResponsiveContainer>
     </div>
   )
 }
