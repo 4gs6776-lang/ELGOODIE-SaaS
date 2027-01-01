@@ -1,27 +1,38 @@
 import { useState } from 'react'
 import { useHospitalDashboard, weekOverWeek } from './hospital/useHospitalDashboard'
 import {
-  KpiCard, GlowBars, Ring, Sparkline, Skeleton, EmptyNote,
+  KpiCard, GlowBars, Ring, Sparkline, Skeleton, EmptyNote, ActivityChart, GrowthChart,
   useThemeMode, PALETTE, money, nf, AnimatedNumber,
 } from './hospital/widgets'
-import AppIcon from '../icons'
 import { formatWeekdayDate, formatTime, relativeShort, relativeTime } from '../../lib/datetime'
-import PerformanceBoard from './hospital/PerformanceBoard'
+import { ROLE_LABELS } from '../../lib/permissions'
+import AnatomyCentre from './anatomy/AnatomyCentre'
 
 // =====================================================================
-// GOODIE-MEDHUB — Hospital overview (redesign — performance optimized)
+// GOODIE-MEDHUB — Hospital command centre (MediCore direction, 4B-2)
 //
-// Layout: pulse panel + queue cards → patient flow → appointments →
-// laboratory / pharmacy / finance / recent activity.
+// Layout:
+//   header (greeting, identity, date/time, status)
+//   → hospital pulse + KPI ribbon (real data only)
+//   → anatomy centre (illustrative hologram, real early-warning alerts
+//     on the thorax only)
+//   → patient flow → activity chart + appointments → growth + census
+//   → critical alerts + emergency queue
+//   → bed occupancy + hospital analytics
+//   → laboratory / pharmacy / finance / recent activity
 //
-// PERFORMANCE: "Hospital activity" chart, "Patient growth" chart,
-// "Patient census" chart, and "Lab tests pending" KPI card have been
-// REMOVED. These 4 cards computed daily counts over 90 days for every
-// render — the census chart alone did O(days × admissions) = up to
-// 270,000 operations per render. Removing them cuts dashboard CPU
-// usage by ~60% and eliminates 2 table pulls (lab_tests + lab_orders)
-// for non-lab users.
+// Every section is shown only if the signed-in role may see it, and
+// every figure comes from useHospitalDashboard (real records only).
+// Data rules: no fabricated hospital information, no fake live
+// indicators, no demo arrays. Derived views (emergency queue, MAR
+// overdue doses) are labelled as derived in the interface itself.
 // =====================================================================
+
+const RANGES = [
+  { days: 7, label: '7D' },
+  { days: 30, label: '30D' },
+  { days: 90, label: '90D' },
+]
 
 const last = (series, n) => (series || []).slice(-n)
 
@@ -74,31 +85,58 @@ function Panel({ title, sub, right, children, className = '', index = 0 }) {
   )
 }
 
+const ALERT_TONES = { critical: 'red', warning: 'amber', informational: 'blue' }
+const PRIORITY_TONES = { Emergency: 'red', Urgent: 'amber', Normal: 'blue' }
+const URGENCY_TONES = { Emergency: 'red', Urgent: 'amber', Routine: 'blue' }
+
+// Operational shortcuts the role may actually open. Navigation goes
+// through the gm:navigate event handled by Dashboard.jsx (same tab
+// state, same role + plan gating as the sidebar menu).
+const SHORTCUTS = [
+  { key: 'patients', label: 'Patients', tone: 'blue', needs: 'patients' },
+  { key: 'appointments', label: 'Appointments', tone: 'cyan', needs: 'appointments' },
+  { key: 'reception', label: 'Reception queue', tone: 'amber', needs: 'patients' },
+  { key: 'billing', label: 'Billing', tone: 'green', needs: 'finance' },
+  { key: 'laboratory', label: 'Laboratory', tone: 'pink', needs: 'lab' },
+  { key: 'pharmacy', label: 'Pharmacy', tone: 'purple', needs: 'pharmacy' },
+  { key: 'admissions', label: 'Admissions', tone: 'cyan', needs: 'beds' },
+  { key: 'nursing', label: 'Nursing / Triage', tone: 'amber', needs: 'triage' },
+]
+
 export default function DashboardOverview({ hospital, profile }) {
   const theme = useThemeMode()
   const c = PALETTE[theme]
+  const [range, setRange] = useState(30)
   const [stage, setStage] = useState(null)
   const { access, data: d, loading, isOnline, pendingSync, tz } = useHospitalDashboard(hospital, profile)
   const ready = !loading
 
-  // PERFORMANCE: chartSeries, range, RANGES, newInRange removed — the
-  // Hospital activity chart, Patient growth chart, and Patient census
-  // chart that used them have been removed from the dashboard.
+  // ---- chart series (only the areas this role may see) ----
+  const chartSeries = [
+    access.patients && { key: 'registrations', label: 'Registrations', color: 'cyan', points: last(d.registrationSeries, range) },
+    access.appointments && { key: 'appointments', label: 'Appointments', color: 'blue', points: last(d.apptSeries, range) },
+    access.triage && { key: 'triage', label: 'Triage records', color: 'purple', points: last(d.triageSeries, range) },
+    access.lab && { key: 'lab', label: 'Lab requests', color: 'pink', points: last(d.labSeries, range) },
+    access.beds && { key: 'admissions', label: 'Admissions', color: 'amber', points: last(d.admissionSeries, range) },
+  ].filter(Boolean)
 
   // ---- patient flow stages (counts of what the app actually records) ----
   const flow = [
     access.patients && { key: 'registered', label: 'Registered today', n: d.registeredToday, tone: 'blue' },
     access.patients && { key: 'waiting', label: 'Waiting', n: d.waitingList.length, tone: 'amber', list: d.waitingList.map((p) => ({ id: p.id, name: p.full_name, meta: p.hospital_number, at: p.queue_updated_at })) },
     access.patients && { key: 'consult', label: 'In consultation', n: d.consultList.length, tone: 'cyan', list: d.consultList.map((p) => ({ id: p.id, name: p.full_name, meta: p.hospital_number, at: p.queue_updated_at })) },
-    // PERFORMANCE: "Lab tests pending" stage removed from patient flow —
-    // was forcing lab_tests + lab_orders tables to load.
+    access.lab && { key: 'lab', label: 'Lab tests pending', n: d.labPending, tone: 'pink' },
     access.beds && access.patients && { key: 'admitted', label: 'Admitted now', n: d.admittedCount, tone: 'purple', list: d.admittedList.map((a) => ({ id: a.id, name: a.name, meta: a.ward, at: a.at })) },
     access.patients && { key: 'closed', label: 'Visit closed today', n: d.queueDischargedToday.length, tone: 'green', list: d.queueDischargedToday.map((p) => ({ id: p.id, name: p.full_name, meta: p.hospital_number, at: p.queue_updated_at })) },
   ].filter(Boolean)
   const openStage = flow.find((s) => s.key === stage)
+  const newInRange = last(d.registrationSeries, range).reduce((sum, pt) => sum + pt.value, 0)
 
   const showPulse = access.patients || access.triage || access.appointments || access.beds
   const hasAnything = showPulse || access.lab || access.pharmacy || access.finance
+
+  // Operational shortcuts this role may open (needs → access flag)
+  const shortcuts = SHORTCUTS.filter((s) => access[s.needs])
 
   return (
     <div className="hd-root">
@@ -106,23 +144,32 @@ export default function DashboardOverview({ hospital, profile }) {
 
       {/* ---------- header ---------- */}
       <header className="hd-head hd-in" style={{ '--i': 0 }}>
-        <div>
+        <div className="hd-head-id">
           <h1>{greetingFor(profile, tz)}</h1>
-          <p>Hospital overview · {formatWeekdayDate(new Date().toISOString(), tz)}</p>
+          <p className="hd-hosp-line">
+            <span className="hd-hosp-name">{hospital?.name || 'Hospital overview'}</span>
+            {hospital?.name ? <span className="hd-hosp-sep" aria-hidden="true">·</span> : null}
+            <span>Hospital overview · {formatWeekdayDate(new Date().toISOString(), tz)}</span>
+          </p>
         </div>
-        <div className={`hd-status ${isOnline ? 'on' : 'off'}`} role="status">
-          <i />{isOnline ? 'Live' : 'Offline · showing saved data'}
-          {pendingSync > 0 ? <span> · {pendingSync} change{pendingSync === 1 ? '' : 's'} waiting to sync</span> : null}
+        <div className="hd-head-side">
+          {profile?.role && (
+            <span className="hd-role-chip" title="Signed-in role">{ROLE_LABELS[profile.role] || profile.role}</span>
+          )}
+          <span className="hd-clock" title={`Hospital time (${tz})`}>{formatTime(new Date().toISOString(), tz)}</span>
+          <div className={`hd-status ${isOnline ? 'on' : 'off'}`} role="status">
+            <i />{isOnline ? 'Live' : 'Offline · showing saved data'}
+            {pendingSync > 0 ? <span> · {pendingSync} change{pendingSync === 1 ? '' : 's'} waiting to sync</span> : null}
+          </div>
         </div>
       </header>
 
       {!hasAnything && (
         <EmptyNote>Your role does not include any overview widgets. Use the menu to open the modules you work in.</EmptyNote>
       )}
-      <PerformanceBoard d={d} access={access} ready={ready} c={c} />
 
-      {/* ---------- pulse panel + queue cards ---------- */}
-      {false && (
+      {/* ---------- pulse panel + KPI ribbon ---------- */}
+      {(showPulse || access.lab || access.pharmacy) && (
         <div className="hd-top">
           {showPulse && (
             <Panel title="Hospital pulse" sub="Last 14 days" className="hd-pulse" index={1}>
@@ -166,16 +213,22 @@ export default function DashboardOverview({ hospital, profile }) {
           )}
 
           <div className="hd-kpis">
-            {access.patients && <KpiCard index={2} label="Waiting" icon={<AppIcon name="clock" size={18} />} ready={ready} value={d.waitingList.length} tone="amber" sub="in the queue" onClick={() => setStage('waiting')} />}
-            {access.patients && <KpiCard index={3} label="In consultation" icon={<AppIcon name="doctor" size={18} />} ready={ready} value={d.consultList.length} tone="cyan" sub="with a clinician" onClick={() => setStage('consult')} />}
-            {access.appointments && <KpiCard index={4} label="Appointments today" icon={<AppIcon name="calendar" size={18} />} ready={ready} value={d.apptToday} tone="blue" sub={`${d.apptScheduledToday} scheduled · ${d.apptCompletedToday} done`} spark={last(d.apptSeries, 14)} sparkColor={c.cyan} delta={weekOverWeek(d.apptSeries)} />}
-            {/* PERFORMANCE: "Lab tests pending" KPI card removed — it forced
-                lab_tests + lab_orders tables to load even for non-lab users.
-                Lab info is still available in the Laboratory tab. */}
-            {access.pharmacy && <KpiCard index={6} label="Stock alerts" icon={<AppIcon name="pharmacy" size={18} />} ready={ready} value={d.stockAlerts} tone="amber" sub={`${d.stockOut} out · ${d.stockLow} low`} />}
-            {access.patients && <KpiCard index={7} wide label="Registered patients" icon={<AppIcon name="users" size={18} />} ready={ready} value={d.totalPatients} tone="blue" sub={`${d.registeredToday} today${d.ancCount ? ` · ${d.ancCount} ANC` : ''}`} spark={last(d.registrationSeries, 14)} sparkColor={c.blue} delta={weekOverWeek(d.registrationSeries)} />}
+            {access.patients && <KpiCard index={2} label="Total patients" ready={ready} value={d.totalPatients} tone="blue" sub={`${d.registeredToday} registered today${d.ancCount ? ` · ${d.ancCount} ANC` : ''}`} spark={last(d.registrationSeries, 14)} sparkColor={c.blue} delta={weekOverWeek(d.registrationSeries)} onClick={() => setStage(null)} />}
+            {access.patients && <KpiCard index={3} label="Waiting" ready={ready} value={d.waitingList.length} tone="amber" sub="in the queue" onClick={() => setStage('waiting')} />}
+            {access.patients && <KpiCard index={4} label="In consultation" ready={ready} value={d.consultList.length} tone="cyan" sub="with a clinician" onClick={() => setStage('consult')} />}
+            {access.appointments && <KpiCard index={5} label="Appointments today" ready={ready} value={d.apptToday} tone="blue" sub={d.apptCompletionToday !== null ? `${d.apptScheduledToday} scheduled · ${d.apptCompletionToday}% completed` : `${d.apptScheduledToday} scheduled · ${d.apptCompletedToday} done`} spark={last(d.apptSeries, 14)} sparkColor={c.cyan} delta={weekOverWeek(d.apptSeries)} />}
+            {access.beds && <KpiCard index={6} label="Bed occupancy" ready={ready} value={d.occupancyPct === null ? null : d.occupancyPct} format={(v) => (v === null || v === undefined ? '—' : `${v}%`)} tone="purple" sub={d.bedsTotal > 0 ? `${d.bedsOccupied} of ${d.bedsTotal} beds occupied` : 'no beds configured'} />}
+            {access.finance && <KpiCard index={7} label="Revenue today" ready={ready} value={d.revenueToday} format={money} tone="green" sub={`${d.invoicesToday} invoice${d.invoicesToday === 1 ? '' : 's'} raised today`} spark={last(d.revenueSeries, 14)} sparkColor={c.green} />}
+            {access.finance && <KpiCard index={8} label="Outstanding" ready={ready} value={d.outstanding} format={money} tone="red" sub={`${d.outstandingCount} invoice${d.outstandingCount === 1 ? '' : 's'} with a balance`} />}
+            {access.lab && <KpiCard index={9} label="Lab tests pending" ready={ready} value={d.labPending} tone="pink" sub={`${d.lab.processing} processing`} spark={last(d.labSeries, 14)} sparkColor={c.pink} />}
+            {access.pharmacy && <KpiCard index={10} label="Stock alerts" ready={ready} value={d.stockAlerts} tone="amber" sub={`${d.stockOut} out · ${d.stockLow} low`} />}
           </div>
         </div>
+      )}
+
+      {/* ---------- anatomy centre (hero) ---------- */}
+      {(access.alerts || access.triage || access.patients) && (
+        <AnatomyCentre thoraxAlertCount={ready ? d.thoraxAlertsCount : 0} ready={ready} />
       )}
 
       {/* ---------- patient flow ---------- */}
@@ -206,33 +259,253 @@ export default function DashboardOverview({ hospital, profile }) {
         </Panel>
       )}
 
-      {/* ---------- appointments (Hospital activity + Patient growth + Patient census REMOVED for perf) ---------- */}
-      {/* PERFORMANCE: Removed "Hospital activity" chart, "Patient growth" chart,
-          and "Patient census" chart. These 3 cards computed daily counts
-          over 90 days for every render — the census chart alone did
-          O(days × admissions) = up to 270,000 operations per render.
-          Keeping only the Appointments panel here. */}
-      {access.appointments && (
+      {/* ---------- chart + appointments ---------- */}
+      {(chartSeries.length > 0 || access.appointments) && (
         <div className="hd-mid">
-          <Panel title="Appointments" sub="Next scheduled visits" index={10}>
-            <div className="hd-apt-sum">
-              <span><b>{ready ? d.apptScheduledToday : '–'}</b> scheduled</span>
-              <span><b>{ready ? d.apptCompletedToday : '–'}</b> completed</span>
-              <span><b>{ready ? d.apptCancelledToday : '–'}</b> cancelled</span>
-            </div>
-            {!ready ? <Skeleton h={120} /> : d.apptUpcoming.length === 0 ? (
-              <EmptyNote>No upcoming scheduled appointments.</EmptyNote>
-            ) : (
-              <ul className="hd-timeline">
-                {d.apptUpcoming.map((a) => (
-                  <li key={a.id}>
-                    <time>{formatTime(a.appointment_time, tz)}</time>
-                    <div><strong>{a.patient_name}</strong><small>{a.doctor_name || 'No doctor assigned'}</small></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
+          {chartSeries.length > 0 && (
+            <Panel title="Hospital activity" sub="Daily counts · tap a chip to show or hide a line" index={9}
+              right={
+                <div className="hd-seg" role="group" aria-label="Date range">
+                  {RANGES.map((r) => (
+                    <button key={r.days} type="button" aria-pressed={range === r.days} className={range === r.days ? 'on' : ''} onClick={() => setRange(r.days)}>{r.label}</button>
+                  ))}
+                </div>
+              }>
+              <ActivityChart series={chartSeries} loading={!ready} theme={theme} />
+            </Panel>
+          )}
+
+          {access.appointments && (
+            <Panel title="Appointments" sub="Next scheduled visits" index={10}>
+              <div className="hd-apt-sum">
+                <span><b>{ready ? d.apptScheduledToday : '–'}</b> scheduled</span>
+                <span><b>{ready ? d.apptCompletedToday : '–'}</b> completed</span>
+                <span><b>{ready ? d.apptCancelledToday : '–'}</b> cancelled</span>
+              </div>
+              {!ready ? <Skeleton h={120} /> : d.apptUpcoming.length === 0 ? (
+                <EmptyNote>No upcoming scheduled appointments.</EmptyNote>
+              ) : (
+                <ul className="hd-timeline">
+                  {d.apptUpcoming.map((a) => (
+                    <li key={a.id}>
+                      <time>{formatTime(a.appointment_time, tz)}</time>
+                      <div><strong>{a.patient_name}</strong><small>{a.doctor_name || 'No doctor assigned'}</small></div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {/* ---------- patient growth + census ---------- */}
+      {(access.patients || access.beds) && (
+        <div className="hd-duo">
+          {access.patients && (
+            <Panel title="Patient growth" index={11}
+              sub={ready ? `${nf.format(d.totalPatients)} registered in total · ${newInRange > 0 ? `+${nf.format(newInRange)}` : 'no new patients'} in the last ${range} days` : 'Total registered patients over time'}>
+              <GrowthChart points={last(d.growthSeries, range)} loading={!ready} theme={theme} />
+            </Panel>
+          )}
+          {access.beds && (
+            <Panel title="Patient census" index={12}
+              sub={ready ? `${nf.format(d.admittedCount)} admitted right now · patients in hospital at the end of each day` : 'Admitted patients per day'}>
+              <GrowthChart points={last(d.censusSeries, range)} loading={!ready} theme={theme} tone="blue" name="Patients admitted" summary="Admitted patients"
+                emptyText="No admissions recorded in this period. The census curve fills in as patients are admitted and discharged." />
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {/* ---------- critical alerts + emergency queue ---------- */}
+      {(access.alerts || access.beds || access.patients) && (
+        <div className="hd-duo hd-duo-alerts">
+          {access.alerts && (
+            <Panel title="Critical alerts" sub="Early-warning system · configured vital limits" index={13}
+              right={ready && (d.liveAlertsCritical > 0) ? (
+                <span className="hd-alert-pill crit" role="status">{d.liveAlertsCritical} critical</span>
+              ) : null}>
+              {!ready ? <Skeleton h={150} /> : (
+                <>
+                  {d.liveAlerts.length === 0 ? (
+                    <EmptyNote>No active early-warning alerts. Alerts appear here when a saved vital crosses a limit configured in Nursing.</EmptyNote>
+                  ) : (
+                    <ul className="hd-alerts">
+                      {d.liveAlerts.map((a) => (
+                        <li key={a.id} data-tone={ALERT_TONES[a.severity] || 'blue'}>
+                          <span className="hd-alert-sev">{a.severity}</span>
+                          <div className="hd-alert-body">
+                            <strong>{a.patientName}</strong>
+                            <span>{a.reason}</span>
+                          </div>
+                          <time>{a.at ? relativeShort(a.at) : ''}</time>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {d.marOverdueCount > 0 && (
+                    <div className="hd-mar-note">
+                      <strong>{d.marOverdueCount} overdue dose{d.marOverdueCount === 1 ? '' : 's'} on the medication record (MAR)</strong>
+                      <ul>
+                        {d.marOverdue.map((o) => (
+                          <li key={o.id}><span>{o.patientName} · {o.drug}</span><b>due {formatTime(o.due, tz)}</b></li>
+                        ))}
+                      </ul>
+                      <small>Derived from the MAR chart — a recorded schedule signal, not a live alert feed.</small>
+                    </div>
+                  )}
+                </>
+              )}
+            </Panel>
+          )}
+
+          {(access.beds || access.patients) && (
+            <Panel title="Emergency queue" sub="Derived from admission requests and the reception waiting list" index={14}>
+              {!ready ? <Skeleton h={150} /> : (
+                <>
+                  <p className="hd-derive-note">
+                    This hospital system does not include a separate emergency-management module — the list below is assembled from existing records, not a live triage feed.
+                  </p>
+                  <div className="hd-queue-seg" role="group" aria-label="Queue source">
+                    <span>Admission requests</span>
+                    {d.admissionQueue.length === 0 ? <EmptyNote>No pending admission requests.</EmptyNote> : (
+                      <ul className="hd-queue">
+                        {d.admissionQueue.map((r) => (
+                          <li key={r.id} data-tone={PRIORITY_TONES[r.priority] || 'blue'}>
+                            <span className="hd-q-pri">{r.priority}</span>
+                            <div className="hd-alert-body">
+                              <strong>{r.patientName}</strong>
+                              <span>{r.reason || 'No reason recorded'}{r.ward ? ` · ${r.ward}` : ''}</span>
+                            </div>
+                            <time>{r.at ? relativeShort(r.at) : ''}</time>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="hd-queue-seg">
+                    <span>Waiting · triage urgency</span>
+                    {d.waitingWithUrgency.length === 0 ? <EmptyNote>The reception queue is empty.</EmptyNote> : (
+                      <ul className="hd-queue">
+                        {d.waitingWithUrgency.map((p) => (
+                          <li key={p.id} data-tone={p.urgency ? (URGENCY_TONES[p.urgency] || 'blue') : 'mute'}>
+                            <span className="hd-q-pri">{p.urgency || '—'}</span>
+                            <div className="hd-alert-body">
+                              <strong>{p.name}</strong>
+                              <span>{p.meta || ''}</span>
+                            </div>
+                            <time>{p.at ? relativeShort(p.at) : ''}</time>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <small className="hd-queue-foot">Urgency comes from the latest triage record — “—” means no triage has recorded one yet.</small>
+                  </div>
+                </>
+              )}
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {/* ---------- bed occupancy + hospital analytics ---------- */}
+      {(access.beds || access.activity || access.finance) && (
+        <div className="hd-duo hd-duo-ops">
+          {access.beds && (
+            <Panel title="Bed occupancy" sub="Live bed board" index={15}>
+              {!ready ? <Skeleton h={140} /> : d.bedsTotal === 0 ? (
+                <EmptyNote>No beds have been set up yet. Bed management lives in the IPD module.</EmptyNote>
+              ) : (
+                <>
+                  <div className="hd-bedflex">
+                    <Ring pct={d.occupancyPct} colorA={c.cyan} colorB={c.purple}>
+                      <b>{d.occupancyPct}%</b><span>occupied</span>
+                    </Ring>
+                    <ul className="hd-bedstats">
+                      <li data-tone="purple"><span>Occupied</span><b>{nf.format(d.bedsOccupied)}</b></li>
+                      <li data-tone="green"><span>Available</span><b>{nf.format(d.bedsAvailable)}</b></li>
+                      <li data-tone="amber"><span>Cleaning</span><b>{nf.format(d.bedsCleaning)}</b></li>
+                      {d.bedsReserved > 0 && <li data-tone="blue"><span>Reserved</span><b>{nf.format(d.bedsReserved)}</b></li>}
+                    </ul>
+                  </div>
+                  {d.admittedList.length > 0 && (
+                    <div className="hd-bedwho">
+                      <span className="hd-label">Admitted right now</span>
+                      <div className="hd-row"><span className="hd-row-main">{d.admittedList[0].name}</span><span className="hd-row-meta">{d.admittedList[0].ward || ''}</span><span className="hd-row-time">{d.admittedList[0].at ? relativeShort(d.admittedList[0].at) : ''}</span></div>
+                      {d.admittedCount > 1 && <div className="hd-more">+ {nf.format(d.admittedCount - 1)} more inpatient{d.admittedCount - 1 === 1 ? '' : 's'} — open IPD for the full list</div>}
+                      <p className="hd-foot">{nf.format(d.dischargedToday)} discharged today · {nf.format(d.pendingAdmissionRequests)} admission request{d.pendingAdmissionRequests === 1 ? '' : 's'} pending</p>
+                    </div>
+                  )}
+                </>
+              )}
+            </Panel>
+          )}
+
+          {(access.activity || access.finance) && (
+            <Panel title="Hospital analytics" sub="Operations and workload" index={16}>
+              {!ready ? <Skeleton h={140} /> : (
+                <>
+                  {access.finance && (
+                    <div className="hd-finweek">
+                      <div>
+                        <span className="hd-label">Revenue this week</span>
+                        <strong><AnimatedNumber value={d.revenueThisWeek} ready={ready} format={money} /></strong>
+                      </div>
+                      <div className="hd-finwk-sub">
+                        <span>Previous week {money(d.revenuePrevWeek)}</span>
+                        {d.revenuePrevWeek > 0 && (
+                          <span className={`hd-delta ${d.revenueThisWeek >= d.revenuePrevWeek ? 'up' : 'down'}`}>
+                            {d.revenueThisWeek >= d.revenuePrevWeek ? '+' : '−'}{Math.abs(Math.round(((d.revenueThisWeek - d.revenuePrevWeek) / d.revenuePrevWeek) * 100))}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {access.activity && (
+                    d.activityByRole.length === 0 ? (
+                      <EmptyNote>No audited activity in the last 7 days.</EmptyNote>
+                    ) : (
+                      <>
+                        <span className="hd-label">Audited actions by role · last 7 days</span>
+                        <ul className="hd-meter hd-roles">
+                          {d.activityByRole.map((r) => {
+                            const max = Math.max(...d.activityByRole.map((x) => x.n))
+                            return (
+                              <li key={r.role} data-tone="cyan">
+                                <span>{ROLE_LABELS[r.role] || r.role}</span>
+                                <i><u style={{ width: `${(r.n / max) * 100}%` }} /></i>
+                                <b>{nf.format(r.n)}</b>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </>
+                    )
+                  )}
+                </>
+              )}
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {/* ---------- operational shortcuts (every role sees its own) ---------- */}
+      {ready && shortcuts.length > 0 && (
+        <div className="hd-shortcut-strip hd-in" style={{ '--i': 17 }} role="navigation" aria-label="Operational shortcuts">
+          <span className="hd-label">Operational shortcuts</span>
+          <div className="hd-shortcuts">
+            {shortcuts.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                data-tone={s.tone}
+                onClick={() => window.dispatchEvent(new CustomEvent('gm:navigate', { detail: { tab: s.key } }))}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -308,107 +581,6 @@ export default function DashboardOverview({ hospital, profile }) {
           )}
         </div>
       )}
-
-      {/* ---------- PREMIUM FILLER CARDS (v2 redesign) ----------
-          New cards to fill the voided space below the scrollbar.
-          Each uses available data from useHospitalDashboard; where
-          data isn't available, shows a graceful "no data yet" state.
-          All cards inherit the glassmorphism + hover lift + animated
-          gradient border from the .hd-card CSS. */}
-      <div className="hd-filler">
-
-        {/* ---- Staff on duty (from audit activity today) ---- */}
-        {access.activity && (
-          <div className="hd-card" data-tone="blue" style={{ '--i': 18 }}>
-            <div className="hd-panel">
-              <div className="hd-panel-head">
-                <div>
-                  <h3>Staff activity</h3>
-                  <p>Active roles today</p>
-                </div>
-              </div>
-              {!ready ? <Skeleton h={120} /> : d.activity.length === 0 ? <EmptyNote>No staff activity recorded yet.</EmptyNote> : (
-                <div className="hd-staff-list">
-                  {(() => {
-                    const byRole = {}
-                    d.activity.forEach(a => {
-                      const role = a.actor_role || 'other'
-                      byRole[role] = (byRole[role] || 0) + 1
-                    })
-                    const sorted = Object.entries(byRole).sort((a, b) => b[1] - a[1]).slice(0, 5)
-                    if (sorted.length === 0) return <EmptyNote>No staff on duty today.</EmptyNote>
-                    return sorted.map(([role, count]) => (
-                      <div key={role} className="hd-staff-row">
-                        <span className={`hd-staff-badge ${['doctor', 'nurse', 'pharmacist', 'admin'].includes(role) ? role : 'other'}`}>
-                          {role}
-                        </span>
-                        <span style={{ flex: 1, color: 'var(--hd-text)' }}>{count} action{count === 1 ? '' : 's'}</span>
-                      </div>
-                    ))
-                  })()}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ---- Recent admissions ---- */}
-        {access.beds && (
-          <div className="hd-card" data-tone="cyan" style={{ '--i': 19 }}>
-            <div className="hd-panel">
-              <div className="hd-panel-head">
-                <div>
-                  <h3>Recent admissions</h3>
-                  <p>Last patients admitted</p>
-                </div>
-              </div>
-              {!ready ? <Skeleton h={120} /> : (!d.admittedList || d.admittedList.length === 0) ? <EmptyNote>No admissions recorded yet.</EmptyNote> : (
-                <div className="hd-recent-list">
-                  {d.admittedList.slice(0, 5).map((a, i) => (
-                    <div key={i} className="hd-recent-row" data-tone="cyan">
-                      <span className="hd-recent-dot" />
-                      <span className="hd-recent-name">{a.patient_name || a.name || 'Unknown'}</span>
-                      <span className="hd-recent-time">{(a.admitted_at || a.at) ? relativeShort(a.admitted_at || a.at) : ''}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ---- Recent discharges (derived from activity) ---- */}
-        {access.beds && (
-          <div className="hd-card" data-tone="green" style={{ '--i': 26 }}>
-            <div className="hd-panel">
-              <div className="hd-panel-head">
-                <div>
-                  <h3>Recent discharges</h3>
-                  <p>Recently discharged patients</p>
-                </div>
-              </div>
-              {!ready ? <Skeleton h={120} /> : d.activity.length === 0 ? <EmptyNote>No discharges recorded yet.</EmptyNote> : (
-                <div className="hd-recent-list">
-                  {d.activity
-                    .filter(a => a.action && a.action.includes('discharge'))
-                    .slice(0, 5)
-                    .map((a, i) => (
-                      <div key={i} className="hd-recent-row" data-tone="green">
-                        <span className="hd-recent-dot" />
-                        <span className="hd-recent-name">{a.summary || a.action}</span>
-                        <span className="hd-recent-time">{relativeShort(a.created_at)}</span>
-                      </div>
-                    ))}
-                  {d.activity.filter(a => a.action && a.action.includes('discharge')).length === 0 && (
-                    <EmptyNote>No discharges in the recent audit trail.</EmptyNote>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-      </div>
     </div>
   )
 }
