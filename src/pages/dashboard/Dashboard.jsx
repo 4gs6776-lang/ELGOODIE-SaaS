@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react'
-import LiquidLoader from '../../components/common/LiquidLoader';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { HospitalProvider } from '../../context/HospitalContext'
 import { supabase } from '../../lib/supabaseClient'
@@ -19,7 +18,6 @@ import {
 import {
   FULL_ACCESS_ROLES,
   ROLE_LABELS,
-  getAccessibleModules,
   getAccessibleModulesWithDb,
 } from '../../lib/permissions'
 import {
@@ -28,72 +26,40 @@ import {
   getFeeForCategory,
   formatFee,
 } from '../../lib/registrationFees'
+import Billing from './Billing'
+import Staff from './Staff'
+import Appointments from './Appointments'
 import {
   useOfflineTable,
   getAllSyncErrors,
   subscribeSyncErrors,
   retryTableQueue,
   skipStuckSyncItem,
-  getAllConflicts,
 } from '../../lib/useOfflineTable';
-// =====================================================================
-// CONFLICT REVIEW PANEL (lazy-loaded)
-// ---------------------------------------------------------------------
-// The panel is only opened on demand (when a user clicks the
-// "Conflicts" button), so we lazy-load it to keep the initial
-// dashboard bundle lean. The Suspense boundary at the bottom of
-// the component renders the existing `.dash-empty-state` fallback
-// while the chunk streams in.
-// =====================================================================
-const ConflictReviewPanel = lazy(() => import('../../components/ConflictReviewPanel'))
-// =====================================================================
-// LAZY-LOADED PAGE MODULES
-// ---------------------------------------------------------------------
-// Each tab below 'overview' / 'patients' is loaded on first visit,
-// not at app startup. This keeps the initial bundle to the dashboard
-// shell + overview so first paint on a slow tablet is fast.
-//
-// Tab strings are UNCHANGED. An earlier iteration renamed hyphens to
-// underscores and broke deep-link navigation; that bug is NOT
-// reintroduced here. The Liquid Glass styling, navigation, sidebar,
-// top bar, every prop passed to each module — all unchanged.
-//
-// PatientProfile stays eagerly imported because it is opened by
-// clicking a patient row, which should feel instant.
-// DashboardOverview stays eagerly imported so the first paint of the
-// default 'overview' tab is immediate.
-// =====================================================================
-const Billing         = lazy(() => import('./Billing'))
-const Staff           = lazy(() => import('./Staff'))
-const Appointments    = lazy(() => import('./Appointments'))
-const Pharmacy        = lazy(() => import('./Pharmacy'))
-const Laboratory      = lazy(() => import('./Laboratory'))
-const Radiology       = lazy(() => import('./Radiology'))
-const Insurance       = lazy(() => import('./Insurance'))
-const Inventory       = lazy(() => import('./Inventory'))
-const HmoPatients     = lazy(() => import('./HmoPatients'))
-const AncPatients     = lazy(() => import('./AncPatients'))
-const Reports         = lazy(() => import('./Reports'))
-const Facilities      = lazy(() => import('./Facilities'))
-const AuditLog        = lazy(() => import('./AuditLog'))
-const Notifications   = lazy(() => import('./Notifications'))
-const Settings        = lazy(() => import('./Settings'))
-const Subscription    = lazy(() => import('./Subscription'))
-const DoctorWorkbench = lazy(() => import('./DoctorWorkbench'))
-const Nursing         = lazy(() => import('./Nursing'))
-const DutyRoster      = lazy(() => import('./DutyRoster'))
-const IPD             = lazy(() => import('./IPD'))
-const RevenueCycle    = lazy(() => import('./RevenueCycle'))
-const Admissions      = lazy(() => import('./Admissions'))
-const Reception       = lazy(() => import('./Reception'))
+import { useLiquidGlass } from '../../lib/useLiquidGlass'
+import Pharmacy from './Pharmacy'
+import Laboratory from './Laboratory'
+import Radiology from './Radiology'
+import Insurance from './Insurance'
+import Inventory from './Inventory'
+import HmoPatients from './HmoPatients'
+import AncPatients from './AncPatients'
+import Reports from './Reports'
+import Facilities from './Facilities'
+import AuditLog from './AuditLog'
+import Notifications from './Notifications'
+import Settings from './Settings'
+import Subscription from './Subscription'
+import DoctorWorkbench from './DoctorWorkbench'
+import Nursing from './Nursing'
+import DutyRoster from './DutyRoster'
+import IPD from './IPD'
+import Admissions from './Admissions'
+import Reception from './Reception'
 import PatientProfile from '../../components/PatientProfile'
-const Messages        = lazy(() => import('./Messages'))
-const ShiftHandover   = lazy(() => import('./ShiftHandover'))
-const AiDiagnostics   = lazy(() => import('./AiDiagnostics'))
-// Phase 6: clinical workflow modules — Delivery, Operating Theatre (Thaether), Discharge
-const Delivery        = lazy(() => import('./Delivery'))
-const OperatingTheatre = lazy(() => import('./OperatingTheatre'))
-const Discharge       = lazy(() => import('./Discharge'))
+import Messages from './Messages'
+import ShiftHandover from './ShiftHandover'
+import AiDiagnostics from './AiDiagnostics'
 import DashboardOverview from '../../components/dashboard/DashboardOverview'
 import { useMedicationReminders } from '../../hooks/useMedicationReminders'
 import { usePagination } from '../../lib/usePagination'
@@ -162,20 +128,12 @@ const NAV_ITEMS = [
   { key: 'patients', label: 'Patients', section: 'Main', icon: 'users' },
   { key: 'reception', label: 'Reception', section: 'Main', icon: 'reception' },
   { key: 'billing', label: 'Billing & Invoices', section: 'Main', icon: 'billing' },
-  { key: 'revenue-cycle', label: 'Revenue Cycle', section: 'Main', icon: 'billing' },
   { key: 'laboratory', label: 'Laboratory', section: 'Main', icon: 'lab' },
   { key: 'pharmacy', label: 'Pharmacy', section: 'Main', icon: 'pharmacy' },
   { key: 'radiology', label: 'Radiology', section: 'Main', icon: 'radiology' },
   { key: 'inventory', label: 'Inventory', section: 'Main', icon: 'inventory' },
   { key: 'hmo-patients', label: 'HMO Patients', section: 'Main', icon: 'insurance' },
-    { key: 'anc-patients', label: 'ANC Patients', section: 'Main', icon: 'nurse' },
-    // Phase 6: clinical workflow modules — Delivery, Operating Theatre
-    // (Thaether), Discharge. Use snake_case keys so role gating in
-    // permissions.js matches correctly (NAV_ITEMS.filter(item =>
-    // allowedKeys.includes(item.key))).
-    { key: 'delivery', label: 'Delivery Register', section: 'Main', icon: 'nurse' },
-    { key: 'operating_theatre', label: 'Operating Theatre', section: 'Operations', icon: 'bed' },
-    { key: 'discharge', label: 'Discharge Workflow', section: 'Operations', icon: 'check' },
+  { key: 'anc-patients', label: 'ANC Patients', section: 'Main', icon: 'nurse' },
   { key: 'staff', label: 'Staff', section: 'Operations', icon: 'users' },
   { key: 'doctor', label: 'Doctor Workbench', section: 'Operations', icon: 'doctor' },
   { key: 'nursing', label: 'Nursing / Triage', section: 'Operations', icon: 'nurse' },
@@ -202,10 +160,6 @@ const PAGE_TITLES = {
   notifications: 'Reminders & Alerts', settings: 'Settings', ipd: 'IPD Management',
   reception: 'Reception', admissions: 'Admissions', roster: 'Duty Roster', messages: 'Messages',
   handover: 'Shift Handover', subscription: 'Subscription',
-  // Phase 6: clinical workflow modules
-  delivery: 'Delivery Register',
-  operating_theatre: 'Operating Theatre',
-  discharge: 'Discharge Workflow',
 }
 
 const COMMON_ACCESS = ['overview', 'roster', 'notifications', 'messages', 'settings']
@@ -249,26 +203,20 @@ function LiveClock({ hospital }) {
 export default function Dashboard(){
   const { profile, hospital, signOut } = useAuth()
 
+  // Liquid Glass specular tracking — the app scrolls on the window, so
+  // the hook is called without a ref. It only writes CSS variables; if
+  // the user prefers reduced motion it does nothing at all.
+  useLiquidGlass()
+
   // Hospital timezone — every date/time displayed in this file goes
   // through src/lib/datetime.js with this zone (Stage 1 req. #11).
   const hospitalTz = getTimezone(hospital)
 
-  // DB-backed role permissions (hospital_role_permissions). MUST be
-  // declared ABOVE allowedKeys below — allowedKeys uses dbRolePerms
-  // in its useMemo, and `const` bindings live in the Temporal Dead Zone
-  // until their declaration. Declaring this after allowedKeys causes
-  // "Cannot access '_t' before initialization" at first render.
-  // When the table is empty (hospital hasn't customized anything),
-  // getAccessibleModulesWithDb() falls back to the hardcoded defaults.
-  const { records: dbRolePerms } = useOfflineTable('hospital_role_permissions', hospital?.id)
-
   const allowedKeys = useMemo(() => {
     if (FULL_ACCESS_ROLES.includes(profile?.role)) return null
-    // Use DB-backed permissions so admin customizations (Settings →
-    // Role Permissions) actually take effect. When dbRolePerms is
-    // empty (hospital hasn't customized), getAccessibleModulesWithDb
-    // falls back to the hardcoded ROLE_MODULES defaults — so this is
-    // backward-compatible and never regresses existing hospitals.
+    // DB-backed: uses the hospital's custom role permissions if they exist,
+    // falls back to hardcoded defaults when the DB is empty or a specific
+    // role+module row doesn't exist.
     return getAccessibleModulesWithDb(profile?.role, dbRolePerms)
   }, [profile?.role, dbRolePerms])
   // What the hospital's PLAN includes (menu items for modules the plan
@@ -282,17 +230,7 @@ export default function Dashboard(){
   const isHospitalAdmin = profile?.role === 'admin'
   const subAlerts = useSubscriptionAlerts(hospital?.id, isHospitalAdmin)
 
-  const [tab, setTab] = useState(() => {
-    // Cross-module handoff: if a patient profile elsewhere (Nursing /
-    // HMO / ANC / Delivery / OT) triggered the "Discharge" quick-access
-    // button, PatientProfile wrote a pending-discharge flag to
-    // sessionStorage and navigated here. Start on the discharge tab so
-    // the Discharge module can pick up the flag and open the editor.
-    try {
-      if (sessionStorage.getItem('gmedhub-pending-discharge')) return 'discharge'
-    } catch { /* ignore */ }
-    return 'overview'
-  })
+  const [tab, setTab] = useState('overview')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [theme, setTheme] = useState(() => {
     try { return localStorage.getItem('gmedhub-theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
@@ -303,22 +241,28 @@ export default function Dashboard(){
     try { localStorage.setItem('gmedhub-theme', theme) } catch {}
   }, [theme])
 
+  // Operational shortcuts on the command centre (DashboardOverview) ask
+  // the shell to switch tabs via this event. The request goes through the
+  // SAME gating as the sidebar: the role's allowed modules and the
+  // hospital's plan entitlements. Unknown or disallowed keys are ignored.
+  useEffect(() => {
+    const onNavigate = (e) => {
+      const key = e?.detail?.tab
+      if (!key || !NAV_ITEMS.some((item) => item.key === key)) return
+      if (allowedKeys && !allowedKeys.includes(key)) return
+      if (!isModuleAllowedByPlan(key, planEntitlements)) return
+      setTab(key)
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {}
+    }
+    window.addEventListener('gm:navigate', onNavigate)
+    return () => window.removeEventListener('gm:navigate', onNavigate)
+  }, [allowedKeys, planEntitlements])
+
   function toggleTheme(){ setTheme(current => current === 'light' ? 'dark' : 'light') }
 
   const [syncErrors, setSyncErrors] = useState([])
   const [syncPanelOpen, setSyncPanelOpen] = useState(false)
   const [syncActionBusy, setSyncActionBusy] = useState(false)
-
-  // ---- Conflict Review state ------------------------------------------
-  // `conflicts` mirrors the locally-staged conflicts for the active
-  // hospital (see useOfflineTable.getAllConflicts). The list is
-  // refreshed on every local change via subscribeSyncErrors (which
-  // fires on every IndexedDB write). The ConflictReviewPanel reads
-  // its own data on open — this counter is only used to badge the
-  // toolbar button.
-  const [conflicts, setConflicts] = useState([])
-  const [conflictPanelOpen, setConflictPanelOpen] = useState(false)
-  const conflictCount = conflicts.length
 
   const [activeMenu, setActiveMenu] = useState(null)
   const headerMenuRef = useRef(null)
@@ -397,39 +341,17 @@ export default function Dashboard(){
   // (DEFAULT_REGISTRATION_FEES) until the admin sets values in Settings.
   const { records: feeRecords } = useOfflineTable('hospital_registration_fees', hospital?.id)
   const { addRecord: addBillableCharge } = useOfflineTable('billable_charges', hospital?.id)
+  // ---- DB-backed role permissions (RBAC Phase 4) ----
+  // Loads the hospital's custom role permission overrides. When empty
+  // (migration 067 not run, or admin hasn't customized), the
+  // getAccessibleModulesWithDb() function falls back to the hardcoded
+  // defaults in permissions.js — so existing behavior is unchanged.
+  const { records: dbRolePerms } = useOfflineTable('hospital_role_permissions', hospital?.id)
   const selectedCategoryFee = getFeeForCategory(form.category, feeRecords)
   const hasRegistrationFee = selectedCategoryFee > 0
 
   useEffect(() => computeWeeklyCounts(patients), [patients])
   useEffect(() => subscribeSyncErrors(setSyncErrors), [])
-
-  // Refresh the conflict badge on every local change + online event.
-  // subscribeSyncErrors fires on IndexedDB writes, online/offline
-  // transitions — exactly the moments a conflict can appear or
-  // disappear. The callback fetches the hospital-scoped conflict
-  // list and updates the counter; the ConflictReviewPanel does its
-  // OWN detailed fetch when opened.
-  useEffect(() => {
-    let cancelled = false
-    const refresh = async () => {
-      if (cancelled) return
-      try {
-        const list = await getAllConflicts(hospital?.id)
-        if (!cancelled) setConflicts(list || [])
-      } catch (_err) {
-        // Silent — the panel will surface its own errors when opened.
-      }
-    }
-    refresh()
-    // subscribeSyncErrors returns an unsubscribe function and calls
-    // the handler immediately, so we piggy-back on it for the same
-    // trigger events (online/offline + local change).
-    const unsub = subscribeSyncErrors(refresh)
-    return () => {
-      cancelled = true
-      unsub()
-    }
-  }, [hospital?.id])
   useEffect(() => {
     if (allowedKeys && !allowedKeys.includes(tab)) setTab('overview')
     // Also covers deep links (e.g. a reminder pointing at a module the plan lacks).
@@ -1356,8 +1278,8 @@ export default function Dashboard(){
             <LiveClock hospital={hospital} />
 
             {/* 1. Theme Toggle */}
-            <button 
-              className="dash-icon-btn" 
+            <button
+              className="dash-icon-btn"
               title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
               onClick={toggleTheme}
             >
@@ -1452,36 +1374,6 @@ export default function Dashboard(){
             </div>
           )}
 
-          {/* ---- Conflict review alert ----
-               Uses the same .dash-sync-alert class as the sync-needs-
-               attention alert above so the visual treatment is
-               identical. The only difference is the inline border
-               color (gold) to distinguish conflicts from generic
-               pending syncs. The button opens the ConflictReviewPanel
-               (lazy-loaded above) which surfaces both-side changes
-               with two-step confirmation and role-based PII masking. */}
-          {conflictCount > 0 && (
-            <div
-              className="dash-sync-alert"
-              style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245, 158, 11, 0.08)' }}
-            >
-              <div>
-                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--gold)' }}>
-                  <AppIcon name="alert" size={14} /> Conflicts need review
-                </strong>
-                <span>
-                  {conflictCount} record{conflictCount === 1 ? '' : 's'} {conflictCount === 1 ? 'was' : 'were'} changed on the server while you were editing.
-                </span>
-              </div>
-              <button
-                onClick={() => setConflictPanelOpen(true)}
-                style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: 'var(--gold)' }}
-              >
-                Review conflicts
-              </button>
-            </div>
-          )}
-
           {syncPanelOpen && stuckTables.length > 0 && (
             <div className="dash-sync-panel">
               <div className="dash-panel-title">Sync queue</div>
@@ -1505,15 +1397,11 @@ export default function Dashboard(){
             <DashboardOverview hospital={hospital} profile={profile} />
           )}
 
-          {/* Other tab routing components — wrapped in <Suspense> so
-              lazy-loaded modules show the existing loading state.
-              The fallback uses the EXISTING .dash-empty-state CSS
-              class — no new styling is introduced. */}
-          <Suspense fallback={<LiquidLoader variant="block" label="Loading" />}>
-            {tab === 'appointments' && <Appointments initialSearch={deepLinkSearch}/>}
+                    {/* Other tab routing components */}
+          {tab === 'appointments' && <Appointments initialSearch={deepLinkSearch}/>}
           {tab === 'patients' && (
             profilePatientId ? (
-              <PatientProfile patientId={profilePatientId} onClose={() => setProfilePatientId(null)} onDischarge={() => { setProfilePatientId(null); setTab('discharge') }} />
+              <PatientProfile patientId={profilePatientId} onClose={() => setProfilePatientId(null)} />
             ) : (
               <>
                 {/* NEW: ATTENDED TODAY SECTION */}
@@ -1562,7 +1450,7 @@ export default function Dashboard(){
                   </div>
 
                   {loading ? (
-                   <LiquidLoader variant="block" label="Loading" />
+                    <div className="dash-empty-state">Loading…</div>
                   ) : filteredPatients.length === 0 ? (
                     <div className="dash-empty-state">
                       {patientSearch.trim() ? `No patients match "${patientSearch}".` : 'No patients yet. Add your first one above.'}
@@ -1606,11 +1494,7 @@ export default function Dashboard(){
           {tab === 'reception' && <Reception />}
           {tab === 'hmo-patients' && <HmoPatients />}
           {tab === 'anc-patients' && <AncPatients />}
-          {tab === 'delivery' && <Delivery />}
-          {tab === 'operating_theatre' && <OperatingTheatre />}
-          {tab === 'discharge' && <Discharge />}
           {tab === 'billing' && <Billing initialSearch={deepLinkSearch}/>}
-          {tab === 'revenue-cycle' && <RevenueCycle />}
           {tab === 'laboratory' && <Laboratory />}
           {tab === 'pharmacy' && <Pharmacy />}
           {tab === 'radiology' && <Radiology />}
@@ -1631,7 +1515,6 @@ export default function Dashboard(){
           {tab === 'messages' && <Messages />}
           {tab === 'subscription' && <Subscription />}
           {tab === 'settings' && <Settings />}
-          </Suspense>
 
         </div>
       </main>
@@ -1809,19 +1692,6 @@ export default function Dashboard(){
       ) : toast && (
         <div className="dash-toast">{toast}</div>
       )}
-
-      {/* ---- Conflict Review Panel ----
-           Lazy-loaded (see the `const ConflictReviewPanel = lazy(...)`
-           at the top of the file). The Suspense fallback reuses the
-           existing `.dash-empty-state` class so no new CSS is
-           introduced. The panel is hospital-scoped via useAuth()
-           internally — we only need to pass `open` and `onClose`. */}
-      <Suspense fallback={<LiquidLoader variant="block" label="Loading" />}>
-        <ConflictReviewPanel
-          open={conflictPanelOpen}
-          onClose={() => setConflictPanelOpen(false)}
-        />
-      </Suspense>
 
       {/* Popover Menu Styling */}
       <style>{`
