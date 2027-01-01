@@ -2,8 +2,6 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App'
-import { ThemeProvider } from './context/ThemeContext'
-import LiquidGlassSVG from './components/LiquidGlassSVG'
 import './theme/globals.css'
 import './theme/components.css'
 import './theme/dashboard.css'
@@ -13,73 +11,49 @@ import './theme/premium-global.css'
 import './theme/login-neo.css'
 import './theme/handover.css'
 import './theme/hospital-dash.css'
-import './theme/glass.css'
-import './theme/healthcare-ui.css'
-import './theme/performance-board.css'
+// Liquid Glass sits AFTER hospital-dash.css (its glass surfaces must win
+// the cascade over the flat card backgrounds) and BEFORE pagination.css /
+// mobile.css — mobile.css must stay last, its own header demands it: the
+// whole responsive layer loses the cascade otherwise — e.g.
+// premium-global.css's unconditional .dash-modal{border-radius:14px} was
+// overriding the phone bottom-sheet radius from mobile.css.
+import './theme/liquid-glass.css'
 import './theme/pagination.css'
-// mobile.css MUST be imported last (its own header demands it).
 import './theme/mobile.css'
+import LiquidGlassSVG from './components/LiquidGlassSVG'
 
-// ---------------------------------------------------------------
-// THEME SYSTEM — RE-ADDED (redesigned, no reload loop)
-// ---------------------------------------------------------------
-// The previous removal was needed because the OLD theme system had:
-//   - 8 different theme color schemes (Midnight, Ocean, Emerald, etc.)
-//   - Custom accent color picker
-//   - A MutationObserver in widgets.jsx that watched <html> class
-//     changes → caused an infinite render loop → browser reloaded
-//     forever.
-//
-// This NEW version is much simpler:
-//   - Only light/dark mode (no 8 themes, no custom accents)
-//   - Reads mode from React state (useTheme() context)
-//   - widgets.jsx's useThemeMode() reads from the same context
-//     (no MutationObserver) → no feedback loop possible
-//   - The DOM is updated via useEffect ONLY when mode actually changes
-//
-// Apply the saved theme immediately, before React renders, to prevent
-// a flash of the wrong theme during initialization. The ThemeProvider
-// will re-apply + manage it from here.
-// ---------------------------------------------------------------
+// Apply the saved theme immediately, before any page renders. Dark is
+// the app-wide default — light mode only turns on if the person has
+// explicitly toggled it before (Dashboard.jsx's sun/moon switch writes
+// this same key). Doing it here — not just inside Dashboard.jsx — means
+// every route (Login, Owner Portal, every dashboard section) starts
+// dark and stays consistent, instead of only the Dashboard applying it.
 try {
-  const raw = localStorage.getItem('gmedhub-theme-v2')
-  let mode = 'dark'   // default
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw)
-      if (parsed.mode === 'light' || parsed.mode === 'dark') {
-        mode = parsed.mode
-      }
-    } catch {}
-  } else {
-    // Backward compat: check old key
-    const oldTheme = localStorage.getItem('gmedhub-theme')
-    if (oldTheme === 'light') mode = 'light'
-  }
-  const html = document.documentElement
-  html.setAttribute('data-theme', 'midnight')
-  html.setAttribute('data-mode', mode)
-  html.classList.toggle('light-mode', mode === 'light')
+  const savedTheme = localStorage.getItem('gmedhub-theme')
+  document.documentElement.classList.toggle('light-mode', savedTheme === 'light')
 } catch {}
 
+// Liquid Glass refraction: only Chromium on a fine-pointer (mouse)
+// device applies backdrop-filter: url(#…). Every other browser keeps
+// the plain blur from liquid-glass.css, and lg-ambient gives the glass
+// a soft light to refract. Both classes are inert without the CSS file,
+// so failure here changes nothing.
 try {
-     const chromium = navigator.userAgentData?.brands?.some(b => b.brand === 'Chromium')
-     if (chromium && matchMedia('(pointer:fine)').matches) {
-       document.documentElement.classList.add('lg-refract')
-     }
-   } catch {}
+  const chromium = navigator.userAgentData?.brands?.some((b) => b.brand === 'Chromium')
+  if (chromium && window.matchMedia('(pointer:fine)').matches) {
+    document.documentElement.classList.add('lg-refract', 'lg-ambient')
+  }
+} catch {}
 
 registerSW({ immediate: true })
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ThemeProvider>
-      {/* LiquidGlassSVG injects the SVG feDisplacementMap filter once at
-          app root. It's invisible (0x0 size) and only provides the
-          `#liquid-refraction` filter that glass.css references via
-          `backdrop-filter: url(#liquid-refraction)`. */}
-      <LiquidGlassSVG />
-      <App />
-    </ThemeProvider>
+    {/* LiquidGlassSVG injects the SVG feDisplacementMap filters once at
+        app root. It is invisible (0x0 size) and only provides the
+        #lg-panel / #lg-tile / #liquid-refraction filters that
+        liquid-glass.css references via backdrop-filter: url(#…). */}
+    <LiquidGlassSVG />
+    <App />
   </React.StrictMode>
 )
