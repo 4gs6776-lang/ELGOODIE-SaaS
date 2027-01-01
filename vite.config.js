@@ -59,6 +59,11 @@ export default defineConfig({
           'charts-vendor': ['recharts'],
           'sheets-vendor': ['xlsx'],
           'icons-vendor': ['lucide-react'],
+          // 3D hologram vendor (three + R3F + drei). Nothing imports this
+          // chunk statically — it is reached only through the lazy
+          // anatomy component (React.lazy), so it loads after first
+          // paint and never blocks the dashboard.
+          'three-vendor': ['three', '@react-three/fiber', '@react-three/drei'],
         },
       },
     },

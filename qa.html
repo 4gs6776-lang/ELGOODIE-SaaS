@@ -1,0 +1,22 @@
+<!-- GOODIE MEDHUB V2 — QA HARNESS (development only)
+     Mounted by vite.qa.config.js with the QA supabase mock.
+     Production builds only include index.html; this file is never
+     bundled, never deployed, and never reaches real users.
+     URL params:
+       ?empty=1        render against zero rows (empty states)
+       ?role=nurse     render as a specific role (admin default)
+       ?mode=svg       force the SVG anatomy fallback (skip 3D)
+       ?theme=light    start in light mode
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>G-MEDHUB QA harness</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/qa/main.jsx"></script>
+  </body>
+</html>
