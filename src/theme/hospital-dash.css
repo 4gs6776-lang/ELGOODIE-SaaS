@@ -6,34 +6,28 @@
    ===================================================================== */
 
 /* ---- 1. GLOBAL SURFACE TONES (dark mode only) ------------------------
-   PHASE 1: this block moved to globals.css (single token authority).
-   The app-wide dark surfaces now come from :root in globals.css — deep
-   command-centre navy with teal/emerald illumination. */
+   Shifts the app's neutral surfaces to near-black so the sidebar, header
+   and dashboard match the reference. Brand teal and light mode are
+   untouched. This affects every module's background. To undo it, delete
+   this one block. */
+html:not(.light-mode){
+  --bg:#050505; --bg-elevated:#0A0A0D; --bg-card:#0B0B0F; --bg-card-hover:#101015;
+  --sidebar-bg:#080808; --header-bg:#080808; --line:#1B1B24; --line-soft:#15151C;
+  --muted:#92929D; --muted-dim:#6B6B78;
+}
 
 /* ---- 2. tokens ---- */
-/* PHASE 1: overview surface/text tokens track the global palette;
-   chart tones, glow and atmosphere stay scoped to the overview. */
 .hd-root{
-  --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line); --hd-text:var(--ivory); --hd-mute:var(--muted);
-  /* 4B-1 C3: chart tone family re-tuned to the brand illumination family
-     (teal/emerald anchors + supporting hues). Cyan is now the teal anchor
-     (--hd-cyan → teal-bright) so the Revenue trend and KPI accents read as
-     brand illumination; purple/pink/blue/amber/red stay as distinguishable
-     supporting hues for multi-series charts (legibility check per widget in
-     the 4B-1 report). This block is now the single owner of the tones —
-     the duplicate literals in healthcare-ui.css were consolidated away. */
-  --hd-blue:#59A8FF; --hd-cyan:#00E0D0; --hd-purple:#9B8CFF; --hd-pink:#F58CD6; --hd-amber:#F6C552; --hd-green:#2BE39F; --hd-red:#FB7185;
+  --hd-card:#0B0B0F; --hd-surface:#101015; --hd-line:#1B1B24; --hd-text:#FFFFFF; --hd-mute:#92929D;
+  --hd-blue:#4169FF; --hd-cyan:#2BE4C4; --hd-emerald:#34D399; --hd-purple:#9333EA; --hd-pink:#F044B8; --hd-amber:#F5C451; --hd-green:#34D399; --hd-red:#F87171;
   --hd-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 12px 28px -18px rgba(0,0,0,.9);
   --hd-glow:.22; --hd-atmo:.07;
   position:relative; isolation:isolate; color:var(--hd-text); font-family:var(--font-body);
   display:flex; flex-direction:column; gap:14px; padding-bottom:28px;
 }
 html.light-mode .hd-root{
-  --hd-card:var(--bg-card); --hd-surface:var(--bg-card-hover); --hd-line:var(--line); --hd-text:var(--ivory); --hd-mute:var(--muted);
-  /* 4B-1 C3: light parity — tones align with the light semantic family
-     (--blue/--violet/--gold/--emerald/--danger light values) with chart-
-     safe saturation. */
-  --hd-blue:#2563EB; --hd-cyan:#0A9BA0; --hd-purple:#6244C4; --hd-pink:#C2418F; --hd-amber:#B8860E; --hd-green:#0FA875; --hd-red:#D8384A;
+  --hd-card:#FFFFFF; --hd-surface:#F4F6FA; --hd-line:#E4E7EE; --hd-text:#0F172A; --hd-mute:#5E6675;
+  --hd-blue:#3052E0; --hd-cyan:#0E9C85; --hd-emerald:#0F9F6E; --hd-purple:#7E22CE; --hd-pink:#D6258F; --hd-amber:#C98A0B; --hd-green:#0F9F6E; --hd-red:#DC2626;
   --hd-shadow:0 1px 2px rgba(15,23,42,.05), 0 8px 24px -16px rgba(15,23,42,.18);
   --hd-glow:.08; --hd-atmo:.05;
 }
@@ -55,10 +49,8 @@ html.light-mode .hd-root{
 .hd-status.off i{background:var(--hd-amber); box-shadow:0 0 0 3px color-mix(in srgb,var(--hd-amber) 22%,transparent)}
 
 /* ---- 5. cards ---- */
-/* OPAQUE BACKGROUNDS REMOVED — glass.css provides the translucent
-   liquid glass surface via backdrop-filter. These rules keep layout only. */
-.hd-card{background:transparent !important; border:1px solid transparent !important; border-radius:14px; box-shadow:none !important; min-width:0; transition:border-color .2s ease, transform .2s ease, box-shadow .2s ease}
-@media (hover:hover){ .hd-card:hover{border-color:color-mix(in srgb,var(--tone,var(--hd-blue)) 38%,transparent); transform:translateY(-2px)} }
+.hd-card{background:var(--hd-card); border:1px solid var(--hd-line); border-radius:14px; box-shadow:var(--hd-shadow); min-width:0; transition:border-color .2s ease, transform .2s ease, box-shadow .2s ease}
+@media (hover:hover){ .hd-card:hover{border-color:color-mix(in srgb,var(--tone,var(--hd-blue)) 38%,var(--hd-line)); transform:translateY(-2px)} }
 .hd-in{animation:hdIn .55s cubic-bezier(.2,.7,.2,1) both; animation-delay:calc(var(--i,0) * 55ms)}
 @keyframes hdIn{from{opacity:0; transform:translateY(10px)}}
 .hd-label{font-size:11px; font-weight:500; letter-spacing:.02em; color:var(--hd-mute)}
@@ -214,17 +206,15 @@ html .dash-emergency{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
 }
 html .dash-emergency-head{color:var(--muted)}
-html .dash-emergency-head svg{color:var(--teal)}
+html .dash-emergency-head svg{color:#2BE4C4}
 html .dash-emergency strong{color:#FFFFFF; font-weight:600}
 html .dash-emergency-name{color:var(--muted)}
-/* 4B-1 C3: the emergency chip's old-palette green literals ride the same
-   token wave — --success has dark/light parity in globals.css. */
-html .dash-emergency small{display:inline-flex; align-items:center; gap:6px; color:var(--success); font-weight:600}
-html .dash-emergency small::before{content:""; width:6px; height:6px; border-radius:50%; background:var(--success); box-shadow:0 0 0 3px var(--success-soft)}
+html .dash-emergency small{display:inline-flex; align-items:center; gap:6px; color:#34D399; font-weight:600}
+html .dash-emergency small::before{content:""; width:6px; height:6px; border-radius:50%; background:#34D399; box-shadow:0 0 0 3px rgba(52,211,153,.18)}
 html.light-mode .dash-emergency strong{color:var(--ivory)}
-html.light-mode .dash-emergency-head svg{color:var(--teal)}
-html.light-mode .dash-emergency small{color:var(--success)}
-html.light-mode .dash-emergency small::before{background:var(--success); box-shadow:0 0 0 3px var(--success-soft)}
+html.light-mode .dash-emergency-head svg{color:#0E8FA8}
+html.light-mode .dash-emergency small{color:#0F9F6E}
+html.light-mode .dash-emergency small::before{background:#0F9F6E; box-shadow:0 0 0 3px rgba(15,159,110,.16)}
 
 /* ---- 98. Chart glow, gradients and text colour ------------------------
    Only visual polish. Colours come from the same --hd-* tokens as the rest
@@ -269,390 +259,213 @@ html.light-mode .hd-root{--hd-dotcore:#FFFFFF}
 @media (max-width:1100px){ .hd-duo{grid-template-columns:minmax(0,1fr)} }
 
 /* ---- 97. App-wide colours for every module (dark mode) -----------------
-   PHASE 1: the blocks that re-defined --teal (cyan #20D9E8), the
-   --dash-* shell tokens and --card-grad/--ivory/--blue/--violet/--gold
-   were removed — globals.css is the single token authority and the
-   brand teal (#00C7C7) + emerald illumination now flow to every module
-   from there. The rules below keep their visual roles but read the
-   brand tokens instead of hard-coded cyan. */
-html:not(.light-mode) .dash-nav-item.active{box-shadow:inset 2px 0 0 var(--teal), inset 0 0 0 1px var(--teal-border)}
-html:not(.light-mode) .dash-search:focus-within{border-color:var(--teal-border); box-shadow:var(--focus-ring)}
-html:not(.light-mode) .dash-bars i{background:color-mix(in srgb, var(--teal) 55%, transparent)}
-html:not(.light-mode) .teal-stat .dash-stat-icon{background:var(--teal-soft)}
-html:not(.light-mode) .btn-primary{box-shadow:0 7px 18px -12px color-mix(in srgb, var(--teal) 90%, transparent)}
-html:not(.light-mode) .btn-primary:hover:not(:disabled){box-shadow:0 9px 22px -12px color-mix(in srgb, var(--teal) 95%, transparent)}
-html:not(.light-mode) tbody tr:hover{background:color-mix(in srgb, var(--teal) 4%, transparent)}
+   The module pages, sidebar, panels and banners read their colours from two
+   token sets: --bg-* / --teal-* (globals) and --dash-* (premium.css). The
+   first stage only changed --bg-*. This block moves the rest to the same
+   near-black surfaces and cyan accent as the new overview. Light mode is
+   not touched. To undo, delete this block. */
+html:not(.light-mode){
+  --teal:#2BE4C4; --teal-bright:#5FF2D6;
+  --teal-soft:rgba(43,228,196,.11); --teal-active:rgba(43,228,196,.15); --teal-border:rgba(43,228,196,.26);
+}
+html:not(.light-mode) .dash-shell{
+  --dash-ink:#F7F8FC; --dash-muted:#A9A9B8; --dash-dim:#6B6B78;
+  --dash-bg:#050505; --dash-bg-2:#080808; --dash-panel:#0B0B0F; --dash-panel-2:#0E0E13;
+  --dash-surface:#101015; --dash-surface-2:#14141B;
+  --dash-border:#1B1B24; --dash-border-strong:#2A2A36;
+  --dash-teal:#2BE4C4;
+}
+/* small hard-coded teal tints → same cyan, so nothing looks half-converted */
+html:not(.light-mode) .dash-nav-item.active{box-shadow:inset 2px 0 0 #2BE4C4, inset 0 0 0 1px rgba(43,228,196,.1)}
+html:not(.light-mode) .dash-search:focus-within{border-color:rgba(43,228,196,.4); box-shadow:0 0 0 3px rgba(43,228,196,.08)}
+html:not(.light-mode) .dash-bars i{background:rgba(43,228,196,.55)}
+html:not(.light-mode) .teal-stat .dash-stat-icon{background:rgba(43,228,196,.1)}
+html:not(.light-mode) .btn-primary{box-shadow:0 7px 18px -12px rgba(43,228,196,.9)}
+html:not(.light-mode) .btn-primary:hover:not(:disabled){box-shadow:0 9px 22px -12px rgba(43,228,196,.95)}
+html:not(.light-mode) tbody tr:hover{background:rgba(43,228,196,.035)}
 
 /* ---- 96. Card gradients and text tokens used by every module ----------
-   PHASE 1: superseded — --card-grad-a/b, --card-shadow and the ink
-   accents are defined once in globals.css. */
+   premium-global.css paints .card / .dash-panel with a navy gradient built
+   from --card-grad-a/b. These move it to the dashboard's near-black. */
+html:not(.light-mode){
+  --card-grad-a:#0E0E14; --card-grad-b:#0B0B0F;
+  --ivory:#F7F8FC; --blue:#4169FF; --violet:#9333EA; --gold:#F5C451;
+  --card-shadow:0 10px 30px -28px rgba(0,0,0,.95), inset 0 1px 0 rgba(255,255,255,.03);
+}
 html:not(.light-mode) .card:hover,
 html:not(.light-mode) .dash-panel:hover,
 html:not(.light-mode) .dash-stat-card:hover,
-html:not(.light-mode) .owner-stat-card:hover{border-color:var(--teal-border)}
+html:not(.light-mode) .owner-stat-card:hover{border-color:rgba(43,228,196,.28)}
 
 /* =====================================================================
-   PREMIUM GLASSMORPHISM + CHART SIZING (v2 redesign)
-   =====================================================================
-   Goals:
-     1. Make chart cards taller (400px) so charts fill the card space
-     2. Apply subtle frosted-glass effect to all dashboard cards
-        (works in BOTH dark + light modes)
-     3. Add hover lift + glow border on cards
-     4. Add slow animated gradient border (8s loop)
-     5. Increase chart line thickness + add glow filter
-
-   Why this is safe:
-     - No MutationObserver, no JS feedback loop
-     - Pure CSS — no React re-renders triggered
-     - Uses backdrop-filter (supported in all modern browsers)
-     - Falls back gracefully if backdrop-filter unsupported
+   4B-2 COMMAND CENTRE — header identity, anatomy centre, alerts,
+   emergency queue, bed board, analytics. Appended as new sections so
+   every earlier rule in this file stays intact (preservation-checked
+   by scripts/check_css_preservation.mjs).
    ===================================================================== */
 
-/* ---- 1. TALLER CHART CARDS ---- */
-/* Was 250px — now 380px so the chart SVG fills the card body.
-   The chart itself uses ResponsiveContainer height="100%" so it
-   automatically grows to fill this. */
-.hd-chart{height:380px !important; width:100%}
-.hd-chart.short{height:280px}
+/* ---- 16. header identity --------------------------------------------- */
+.hd-head-id{min-width:0}
+.hd-hosp-line{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.hd-hosp-name{font-weight:650; color:var(--hd-cyan); letter-spacing:.01em}
+.hd-hosp-sep{opacity:.5}
+.hd-head-side{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.hd-role-chip{font-size:11px; font-weight:600; letter-spacing:.02em; color:var(--hd-text); padding:6px 11px; border:1px solid color-mix(in srgb,var(--hd-cyan) 32%,var(--hd-line)); border-radius:999px; background:color-mix(in srgb,var(--hd-cyan) 9%,var(--hd-card))}
+.hd-clock{font-size:12px; font-variant-numeric:tabular-nums; color:var(--hd-mute); padding:6px 10px; border:1px solid var(--hd-line); border-radius:999px; background:var(--hd-card)}
 
-/* Make the chart panel itself taller so there's room for the chart
-   + title + subtitle + chips without scrolling */
-.hd-mid .hd-card,
-.hd-duo .hd-card{min-height:480px; display:flex; flex-direction:column}
-.hd-mid .hd-panel,
-.hd-duo .hd-panel{flex:1; display:flex; flex-direction:column}
-.hd-mid .hd-chart,
-.hd-duo .hd-chart{flex:1; min-height:340px}
+/* ---- 17. anatomy centre (hd-anatomy + an-*) ---------------------------
+   The holographic look lives in CSS variables so the SVG fallback and
+   the 3D hologram share one visual language, in both themes. */
+.hd-anatomy{--an-glow-strong:color-mix(in srgb,var(--hd-cyan) 26%,transparent); --an-glow-mid:color-mix(in srgb,var(--hd-emerald) 12%,transparent);
+  --an-fill-a:color-mix(in srgb,var(--hd-cyan) 14%,var(--hd-card)); --an-fill-b:color-mix(in srgb,var(--hd-emerald) 6%,var(--hd-card));
+  --an-line:color-mix(in srgb,var(--hd-cyan) 62%,transparent); --an-detail:color-mix(in srgb,var(--hd-cyan) 44%,transparent);
+  --an-vessel:color-mix(in srgb,var(--hd-red) 55%,var(--hd-cyan));
+  --an-heart-a:rgba(248,113,113,.85); --an-heart-b:rgba(248,113,113,.25); --an-heart-core:#FCA5A5;
+  --an-cone:var(--hd-cyan); --an-ring:var(--hd-cyan);
+  overflow:hidden}
+html.light-mode .hd-anatomy{
+  --an-fill-a:color-mix(in srgb,var(--hd-cyan) 10%,#FFFFFF); --an-fill-b:color-mix(in srgb,var(--hd-emerald) 7%,#FFFFFF);
+  --an-heart-a:rgba(220,38,38,.8); --an-heart-b:rgba(220,38,38,.2); --an-heart-core:#EF4444;
+  --an-line:color-mix(in srgb,var(--hd-cyan) 55%,transparent)}
+.an-mode-chip{font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--hd-cyan); padding:5px 10px; border:1px solid color-mix(in srgb,var(--hd-cyan) 34%,var(--hd-line)); border-radius:999px; background:color-mix(in srgb,var(--hd-cyan) 8%,transparent)}
+.an-mode-chip.alt{color:var(--hd-amber); border-color:color-mix(in srgb,var(--hd-amber) 34%,var(--hd-line)); background:color-mix(in srgb,var(--hd-amber) 8%,transparent)}
+.an-layout{display:grid; grid-template-columns:132px minmax(0,1fr) minmax(240px,300px); gap:16px; align-items:stretch}
+.an-rail{display:flex; flex-direction:column; gap:7px}
+.an-rail-btn{position:relative; display:flex; align-items:center; gap:7px; padding:9px 12px; font:inherit; font-size:12.5px; font-weight:550; color:var(--hd-mute); text-align:left; background:var(--hd-surface); border:1px solid var(--hd-line); border-radius:10px; cursor:pointer; transition:border-color .2s, color .2s, background .2s; min-height:38px}
+.an-rail-btn:hover{border-color:color-mix(in srgb,var(--hd-cyan) 46%,var(--hd-line)); color:var(--hd-text)}
+.an-rail-btn.sel{border-color:var(--hd-cyan); color:var(--hd-text); background:color-mix(in srgb,var(--hd-cyan) 10%,var(--hd-surface))}
+.an-rail-dot{position:absolute; right:8px; width:7px; height:7px; border-radius:50%; background:var(--hd-red); box-shadow:0 0 0 3px color-mix(in srgb,var(--hd-red) 22%,transparent)}
+.an-stage{position:relative; display:flex; align-items:flex-end; justify-content:center; min-height:420px; border-radius:14px; overflow:hidden;
+  background:
+    radial-gradient(90% 72% at 50% 30%, color-mix(in srgb,var(--hd-cyan) 9%,transparent) 0%, transparent 68%),
+    radial-gradient(60% 34% at 50% 96%, color-mix(in srgb,var(--hd-emerald) 10%,transparent) 0%, transparent 70%),
+    var(--hd-surface);
+  border:1px solid var(--hd-line)}
+.an-stage canvas{outline:none; touch-action:none}
+.an-svg{width:100%; height:100%; max-height:520px; display:block}
+.an-body-g{filter:drop-shadow(0 0 14px color-mix(in srgb,var(--hd-cyan) 26%,transparent))}
+.an-region-halo{fill:transparent; stroke:transparent; transition:fill .25s ease}
+.an-region-outline{fill:transparent; stroke:var(--an-detail); stroke-width:1; stroke-dasharray:4 5; opacity:.5; transition:opacity .25s, stroke .25s}
+.an-region-hit{fill:transparent; stroke:none; cursor:pointer; outline:none}
+.an-region-hit:focus-visible{stroke:var(--hd-blue); stroke-width:2; stroke-dasharray:none}
+.an-region:hover .an-region-halo{fill:color-mix(in srgb,var(--hd-cyan) 10%,transparent)}
+.an-region:hover .an-region-outline{opacity:.9; stroke:var(--hd-cyan)}
+.an-region.sel .an-region-halo{fill:color-mix(in srgb,var(--hd-cyan) 16%,transparent); animation:anSel 2.6s ease-in-out infinite}
+.an-region.sel .an-region-outline{opacity:1; stroke:var(--hd-cyan); stroke-dasharray:none; stroke-width:1.6}
+@keyframes anSel{0%,100%{fill:color-mix(in srgb,var(--hd-cyan) 14%,transparent)} 50%{fill:color-mix(in srgb,var(--hd-cyan) 22%,transparent)}}
+.an-heart{animation:anBeat 2.4s ease-in-out infinite; transform-origin:103px 128px; filter:drop-shadow(0 0 10px rgba(248,113,113,.55))}
+@keyframes anBeat{0%,100%{transform:scale(1)} 12%{transform:scale(1.12)} 24%{transform:scale(1)} 36%{transform:scale(1.07)} 48%{transform:scale(1)}}
+.an-ring-pulse{transform-origin:100px 402px; animation:anRing 3.2s ease-out infinite}
+@keyframes anRing{0%{transform:scale(1); opacity:.5} 70%{transform:scale(1.18); opacity:0} 100%{transform:scale(1.18); opacity:0}}
+.an-badge circle{fill:var(--hd-red); stroke:var(--hd-card); stroke-width:1.5; cursor:pointer}
+.an-badge text{fill:#fff; font-size:10px; font-weight:700; font-family:var(--font-body); pointer-events:none}
+.an-context{display:flex; flex-direction:column; gap:8px; min-width:0}
+.an-kicker{font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--hd-mute)}
+.an-context h4{margin:0; font-size:16px; font-weight:640; letter-spacing:-.01em}
+.an-systems{margin:0; font-size:12.5px; line-height:1.5; color:var(--hd-text); opacity:.9}
+.an-note{margin:0; font-size:11.5px; line-height:1.55; color:var(--hd-mute)}
+.an-alertbox{padding:10px 12px; border-radius:10px; border:1px solid var(--hd-line); background:var(--hd-surface); display:flex; flex-direction:column; gap:4px}
+.an-alertbox strong{font-size:12.5px; color:var(--hd-text)}
+.an-alertbox span{font-size:11.5px; line-height:1.5; color:var(--hd-mute)}
+.an-alertbox.has{border-color:color-mix(in srgb,var(--hd-red) 44%,var(--hd-line)); background:color-mix(in srgb,var(--hd-red) 8%,var(--hd-surface))}
+.an-motion{margin:0; font-size:11px; color:var(--hd-amber)}
 
-/* ---- 2. GLASSMORPHISM on all .hd-card elements ---- */
-/* Subtle frosted glass: 85% opacity + blur(8px) + soft inner highlight.
-   Dark mode: deep navy glass. Light mode: white frosted glass. */
-html:not(.light-mode) .hd-card{
-  background: rgba(11, 11, 15, 0.85) !important;
-  backdrop-filter: blur(8px) saturate(140%);
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.37),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-  position: relative;
-  overflow: hidden;
-}
-html.light-mode .hd-card{
-  background: rgba(255, 255, 255, 0.75) !important;
-  backdrop-filter: blur(8px) saturate(140%);
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
-  border: 1px solid rgba(0, 0, 0, 0.06) !important;
-  box-shadow:
-    0 8px 32px rgba(15, 23, 42, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.80) !important;
-  position: relative;
-  overflow: hidden;
-}
+/* ---- 18. critical alerts ---------------------------------------------- */
+.hd-alert-pill{font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; font-variant-numeric:tabular-nums}
+.hd-alert-pill.crit{color:var(--hd-red); background:color-mix(in srgb,var(--hd-red) 14%,transparent); border:1px solid color-mix(in srgb,var(--hd-red) 34%,transparent)}
+.hd-alerts{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
+.hd-alerts li{display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:flex-start; padding:10px 2px; border-bottom:1px solid var(--hd-line)}
+.hd-alerts li:last-child{border-bottom:0}
+.hd-alerts li::before{content:""; display:none}
+.hd-alerts li[data-tone=red]{--atone:var(--hd-red)} .hd-alerts li[data-tone=amber]{--atone:var(--hd-amber)} .hd-alerts li[data-tone=blue]{--atone:var(--hd-blue)}
+.hd-alerts li[data-tone] .hd-alert-sev{color:var(--atone)}
+.hd-alert-sev{font-size:10px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; padding:4px 8px; border-radius:8px; background:color-mix(in srgb,var(--atone,var(--hd-blue)) 13%,transparent); border:1px solid color-mix(in srgb,var(--atone,var(--hd-blue)) 32%,transparent); white-space:nowrap}
+.hd-alert-body{min-width:0; display:flex; flex-direction:column; gap:2px}
+.hd-alert-body strong{font-size:12.5px; font-weight:600; color:var(--hd-text)}
+.hd-alert-body span{font-size:11.5px; line-height:1.45; color:var(--hd-mute)}
+.hd-alerts time{font-size:11px; color:var(--hd-mute); white-space:nowrap; font-variant-numeric:tabular-nums}
+.hd-mar-note{margin-top:12px; padding:11px 12px; border:1px dashed color-mix(in srgb,var(--hd-amber) 44%,var(--hd-line)); border-radius:10px; background:color-mix(in srgb,var(--hd-amber) 6%,transparent)}
+.hd-mar-note strong{display:block; font-size:12px; color:var(--hd-amber); margin-bottom:6px}
+.hd-mar-note ul{list-style:none; margin:0; padding:0}
+.hd-mar-note li{display:flex; justify-content:space-between; gap:10px; font-size:11.5px; color:var(--hd-mute); padding:3px 0}
+.hd-mar-note li b{color:var(--hd-text); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap}
+.hd-mar-note small{display:block; margin-top:6px; font-size:10.5px; color:var(--hd-mute); opacity:.85}
 
-/* Subtle top-edge highlight (frosted glass specular) */
-.hd-card::before{
-  content: "";
-  position: absolute;
-  top: 0; left: 14px; right: 14px;
-  height: 1px;
-  pointer-events: none;
-  z-index: 1;
-}
-html:not(.light-mode) .hd-card::before{
-  background: linear-gradient(90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.12) 50%,
-    transparent 100%);
-}
-html.light-mode .hd-card::before{
-  background: linear-gradient(90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 1) 50%,
-    transparent 100%);
-}
+/* ---- 19. emergency queue (derived) ------------------------------------ */
+.hd-derive-note{margin:0 0 12px; font-size:11.5px; line-height:1.5; color:var(--hd-mute); border-left:2px solid color-mix(in srgb,var(--hd-amber) 55%,transparent); padding:2px 0 2px 10px}
+.hd-queue-seg{margin-bottom:14px}
+.hd-queue-seg > span{display:block; font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--hd-mute); margin-bottom:7px}
+.hd-queue{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px}
+.hd-queue li{display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:flex-start; padding:9px 11px; background:var(--hd-surface); border:1px solid var(--hd-line); border-radius:10px}
+.hd-queue li[data-tone=red]{--qtone:var(--hd-red)} .hd-queue li[data-tone=amber]{--qtone:var(--hd-amber)} .hd-queue li[data-tone=blue]{--qtone:var(--hd-blue)} .hd-queue li[data-tone=mute]{--qtone:var(--hd-mute)}
+.hd-q-pri{font-size:10px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; padding:4px 8px; border-radius:8px; color:var(--qtone,var(--hd-mute)); background:color-mix(in srgb,var(--qtone,var(--hd-mute)) 12%,transparent); border:1px solid color-mix(in srgb,var(--qtone,var(--hd-mute)) 30%,transparent); white-space:nowrap}
+.hd-queue-foot{display:block; margin-top:7px; font-size:10.5px; color:var(--hd-mute)}
 
-/* ---- 3. HOVER LIFT + GLOW BORDER ---- */
-@media (hover: hover){
-  .hd-card{
-    transition: transform 0.28s cubic-bezier(.16, 1, .3, 1),
-                box-shadow 0.28s cubic-bezier(.16, 1, .3, 1),
-                border-color 0.28s ease !important;
-  }
-  .hd-card:hover{
-    transform: translateY(-3px) !important;
-  }
-  html:not(.light-mode) .hd-card:hover{
-    border-color: color-mix(in srgb, var(--tone, var(--hd-cyan)) 32%, rgba(255, 255, 255, 0.08)) !important;
-    box-shadow:
-      0 14px 40px rgba(0, 0, 0, 0.45),
-      0 0 0 1px color-mix(in srgb, var(--tone, var(--hd-cyan)) 22%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
-  }
-  html.light-mode .hd-card:hover{
-    border-color: color-mix(in srgb, var(--tone, var(--hd-cyan)) 28%, rgba(0, 0, 0, 0.06)) !important;
-    box-shadow:
-      0 14px 40px rgba(15, 23, 42, 0.10),
-      0 0 0 1px color-mix(in srgb, var(--tone, var(--hd-cyan)) 18%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.90) !important;
-  }
-}
+/* ---- 20. bed occupancy panel ------------------------------------------- */
+.hd-bedflex{display:flex; align-items:center; gap:18px; margin-bottom:12px; flex-wrap:wrap}
+.hd-bedstats{list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:8px; flex:1; min-width:180px}
+.hd-bedstats li{display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--hd-mute); padding:8px 11px; background:var(--hd-surface); border:1px solid var(--hd-line); border-radius:10px}
+.hd-bedstats li[data-tone=purple]{--bt:var(--hd-purple)} .hd-bedstats li[data-tone=green]{--bt:var(--hd-green)} .hd-bedstats li[data-tone=amber]{--bt:var(--hd-amber)} .hd-bedstats li[data-tone=blue]{--bt:var(--hd-blue)}
+.hd-bedstats b{color:var(--hd-text); font-variant-numeric:tabular-nums}
+.hd-bedstats b::before{content:""; display:none}
+.hd-bedstats li::before{content:""; width:6px; height:6px; border-radius:50%; background:var(--bt,var(--hd-blue)); align-self:center; flex:none}
+.hd-bedstats li{display:flex; align-items:center}
+.hd-bedstats li span{flex:1}
+.hd-bedwho{margin-top:6px}
 
-/* ---- 4. ANIMATED GRADIENT BORDER (8s loop) ---- */
-/* A thin, slowly-shifting colored border that runs around each card.
-   Implemented as a ::after pseudo-element with a conic-gradient
-   that rotates. Very subtle (low opacity) so it doesn't distract. */
-.hd-card::after{
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: conic-gradient(
-    from var(--hd-grad-angle, 0deg),
-    transparent 0%,
-    color-mix(in srgb, var(--tone, var(--hd-cyan)) 40%, transparent) 25%,
-    transparent 50%,
-    color-mix(in srgb, var(--tone, var(--hd-cyan)) 40%, transparent) 75%,
-    transparent 100%
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;  /* hidden by default */
-  transition: opacity 0.4s ease;
-  pointer-events: none;
-  z-index: 2;
-  animation: hd-grad-rotate 8s linear infinite;
+/* ---- 21. hospital analytics panel -------------------------------------- */
+.hd-finweek{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--hd-line)}
+.hd-finweek strong{display:block; font-size:23px; font-weight:650; letter-spacing:-.02em; margin-top:4px}
+.hd-finwk-sub{display:flex; flex-direction:column; align-items:flex-end; gap:5px; font-size:11.5px; color:var(--hd-mute)}
+.hd-roles{margin-top:8px; margin-bottom:4px}
+.hd-shortcuts{display:flex; flex-wrap:wrap; gap:7px; margin-top:8px}
+.hd-shortcuts button{font:inherit; font-size:11.5px; font-weight:600; color:var(--hd-text); padding:8px 12px; min-height:34px; background:var(--hd-surface); border:1px solid var(--hd-line); border-radius:9px; cursor:pointer; transition:border-color .2s, background .2s, transform .2s}
+.hd-shortcuts button:hover{border-color:color-mix(in srgb,var(--tone,var(--hd-cyan)) 50%,var(--hd-line)); background:color-mix(in srgb,var(--tone,var(--hd-cyan)) 9%,var(--hd-surface)); transform:translateY(-1px)}
+.hd-shortcuts button:focus-visible{outline:2px solid var(--hd-blue); outline-offset:2px}
+
+/* ---- 22. anatomy centre responsive ------------------------------------- */
+@media (max-width:1100px){
+  .an-layout{grid-template-columns:110px minmax(0,1fr)}
+  .an-context{grid-column:1/-1}
 }
-.hd-card:hover::after{
-  opacity: 0.6;  /* visible on hover */
-}
-@property --hd-grad-angle{
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-@keyframes hd-grad-rotate{
-  to { --hd-grad-angle: 360deg; }
-}
-/* Fallback for browsers without @property support — use a simple
-   border-color animation instead */
-@supports not (background: paint(something)) {
-  .hd-card::after{ display: none; }
+@media (max-width:760px){
+  .an-layout{grid-template-columns:1fr}
+  .an-rail{flex-direction:row; flex-wrap:wrap}
+  .an-rail-btn{flex:1 1 40%}
+  .an-stage{min-height:360px}
+  .an-svg{max-height:400px}
 }
 
-/* ---- 5. CHART LINE GLOW + THICKER STROKE ---- */
-/* The chart lines themselves get a glow filter + thicker stroke.
-   Applied via the .hd-glowline class which is already on the lines. */
-.hd-glowline{
-  filter: drop-shadow(0 0 4px currentColor) drop-shadow(0 0 8px currentColor);
-  stroke-width: 3 !important;
-}
-.hd-glow-cyan{ color: var(--hd-cyan); }
-.hd-glow-blue{ color: var(--hd-blue); }
-.hd-glow-purple{ color: var(--hd-purple); }
-.hd-glow-pink{ color: var(--hd-pink); }
-.hd-glow-amber{ color: var(--hd-amber); }
-.hd-glow-green{ color: var(--hd-green); }
-.hd-glow-red{ color: var(--hd-red); }
-
-/* ---- 6. NEW FILLER CARDS SECTION (below hd-bottom) ---- */
-/* A new grid for the additional KPI + chart cards that fill the
-   voided space below the scrollbar. Same glassmorphism as the rest. */
-.hd-filler{
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 14px;
-  margin-top: 14px;
-}
-.hd-filler .hd-card{ min-height: 220px; }
-
-/* Mini bar chart for top meds / diagnoses / dept load */
-.hd-minibars{
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-}
-.hd-minibar{
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-}
-.hd-minibar-label{
-  color: var(--hd-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hd-minibar-track{
-  width: 100px;
-  height: 6px;
-  background: var(--hd-line);
-  border-radius: 3px;
-  overflow: hidden;
-  position: relative;
-}
-.hd-minibar-fill{
-  height: 100%;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--tone, var(--hd-cyan)), color-mix(in srgb, var(--tone, var(--hd-cyan)) 60%, transparent));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--tone, var(--hd-cyan)) 50%, transparent);
-  transition: width 1s cubic-bezier(.16, 1, .3, 1);
-}
-.hd-minibar-value{
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  color: var(--hd-mute);
-  font-size: 11.5px;
+/* ---- 23. anatomy reduced motion (fallback level 8 visual side) ---------- */
+@media (prefers-reduced-motion:reduce){
+  .an-heart,.an-ring-pulse,.an-region.sel .an-region-halo{animation:none!important}
+  .an-region-halo,.an-region-outline{transition:none}
 }
 
-/* Donut chart for bed occupancy + demographics */
-.hd-donut{
-  position: relative;
-  width: 120px;
-  height: 120px;
-  margin: 8px auto;
-}
-.hd-donut svg{ width: 100%; height: 100%; }
-.hd-donut-center{
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  text-align: center;
-}
-.hd-donut-value{
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--hd-text);
-  line-height: 1;
-}
-.hd-donut-label{
-  font-size: 10px;
-  color: var(--hd-mute);
-  margin-top: 2px;
-}
+/* ---- 24. 3D hologram stage (lazy chunk, loaded after first paint) ----- */
+.an-canvas-wrap{position:absolute; inset:0; width:100%; height:100%}
+.an-3d-badge{position:absolute; top:14px; right:14px; z-index:3; display:inline-flex; align-items:center; gap:5px; font:inherit; font-size:12px; font-weight:700; color:#fff; padding:6px 11px; border-radius:999px; border:1px solid rgba(248,113,113,.5); background:rgba(248,113,113,.16); cursor:pointer; -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px)}
+.an-3d-badge:hover{background:rgba(248,113,113,.26)}
+.an-recovering{position:absolute; inset:auto 0 14px 0; z-index:3; text-align:center; font-size:11.5px; color:var(--hd-amber)}
 
-/* Staff list with role badges */
-.hd-staff-list{
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
+/* ---- 25. Data-visualisation SVGs are not icons --------------------------
+   premium-global.css sizes EVERY .dash-shell svg down to 20×20 to stop
+   icon svgs blowing up — which also crushed the overview's recharts
+   charts, sparklines, occupancy rings and the anatomy figure to a 20px
+   clip box (charts painted nothing). These targeted exceptions restore
+   intrinsic sizing for data-viz svg only; icon sizing is untouched. */
+.dash-shell .hd-chart svg,
+.dash-shell .hd-spark,
+.dash-shell .hd-ring svg,
+.dash-shell .an-svg,
+.dash-shell .dash-mini-chart svg,
+.dash-shell .dash-large-chart svg{
+  width:auto; height:auto; max-width:none; max-height:none;
 }
-.hd-staff-row{
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--hd-surface);
-  border: 1px solid var(--hd-line);
-  font-size: 12px;
-}
-.hd-staff-badge{
-  font-size: 9px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.hd-staff-badge.doctor{ background: rgba(65, 105, 255, 0.15); color: var(--hd-blue); }
-.hd-staff-badge.nurse{ background: rgba(32, 217, 232, 0.15); color: var(--hd-cyan); }
-.hd-staff-badge.pharmacist{ background: rgba(147, 51, 234, 0.15); color: var(--hd-purple); }
-.hd-staff-badge.admin{ background: rgba(245, 196, 81, 0.15); color: var(--hd-amber); }
-.hd-staff-badge.other{ background: rgba(146, 146, 157, 0.15); color: var(--hd-mute); }
+.dash-shell .hd-chart svg{ width:100%; height:100%; }
+.dash-shell .an-svg{ width:100%; height:100%; max-height:520px; }
+.dash-shell .dash-large-chart svg{ width:100%; height:190px; }
 
-/* Recent activity rows (admissions/discharges) */
-.hd-recent-list{
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 10px;
-}
-.hd-recent-row{
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--hd-surface);
-  font-size: 12px;
-}
-.hd-recent-dot{
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tone, var(--hd-cyan));
-  box-shadow: 0 0 6px var(--tone, var(--hd-cyan));
-}
-.hd-recent-name{
-  color: var(--hd-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hd-recent-time{
-  font-size: 10.5px;
-  color: var(--hd-mute);
-  white-space: nowrap;
-}
-
-/* KPI mini-card (revenue, wait time) */
-.hd-kpi-mini{
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px;
-}
-.hd-kpi-mini-value{
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--hd-text);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.hd-kpi-mini-label{
-  font-size: 11px;
-  color: var(--hd-mute);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.hd-kpi-mini-trend{
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  margin-top: 2px;
-}
-.hd-kpi-mini-trend.up{ color: var(--hd-green); }
-.hd-kpi-mini-trend.down{ color: var(--hd-red); }
-
-/* ---- 7. SUB-CARD glassmorphism (pulse panel nested cards) ---- */
-html:not(.light-mode) .hd-sub-card{
-  background: rgba(16, 16, 21, 0.65) !important;
-  backdrop-filter: blur(6px) saturate(130%);
-  -webkit-backdrop-filter: blur(6px) saturate(130%);
-  border: 1px solid rgba(255, 255, 255, 0.06) !important;
-}
-html.light-mode .hd-sub-card{
-  background: rgba(244, 246, 250, 0.65) !important;
-  backdrop-filter: blur(6px) saturate(130%);
-  -webkit-backdrop-filter: blur(6px) saturate(130%);
-  border: 1px solid rgba(0, 0, 0, 0.04) !important;
-}
-
-/* ---- 8. REDUCED MOTION FALLBACK ---- */
-@media (prefers-reduced-motion: reduce){
-  .hd-card{ transition: none !important; }
-  .hd-card:hover{ transform: none !important; }
-  .hd-card::after{ animation: none !important; }
-  .hd-glowline{ filter: none; }
-}
+/* ---- 26. shortcut strip (role-aware, outside the analytics panel) ------ */
+.hd-shortcut-strip{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:13px 16px}
+.hd-shortcut-strip .hd-shortcuts{margin-top:0}

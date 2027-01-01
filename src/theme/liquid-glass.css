@@ -1,24 +1,35 @@
 /* =====================================================================
-   Liquid glass cards
+   GOODIE MEDHUB — Liquid Glass layer (MediCore direction)
    Clear glass, not frosted: almost no blur, a thin tint, a bright
-   bevelled edge that is lit from the top-left, and (Chromium desktop)
-   real refraction of whatever sits behind the card.
+   bevelled edge lit from the top-left, and (Chromium desktop) real
+   refraction of whatever sits behind the card.
+
+   Adapted for THIS tree:
+   - Selectors are an explicit list. The old draft's [class$="-card"]
+     wildcards are gone on purpose — they silently matched unrelated
+     elements (e.g. .credit-card rows) and were flagged in review.
+   - .hd-kpi::before is the KPI accent bar in hospital-dash.css, so the
+     glass INNER rim skips .hd-kpi entirely; the outer rim (::after) is
+     safe on every target.
+   - The specular highlight layer reads --specular-offset /
+     --specular-stretch, written by src/lib/useLiquidGlass.js.
 
    Page, sidebar and text colours are not touched.
 
    Tint a card with any CSS colour:
      style={{ '--glass-tint': '#ff8a78' }}
-     className="glass-card glass-mint"   (presets at the bottom)
+     className="glass-mint"   (presets at the bottom)
 
-   Refraction needs the .lg-refract class on <html> (see README) and the
-   updated LiquidGlassSVG.jsx. Without it every card still gets the edge
-   lighting and a light blur.
+   Refraction needs the .lg-refract class on <html> (main.jsx sets it on
+   Chromium desktop) and LiquidGlassSVG.jsx mounted at the app root.
+   Without it every card still gets the edge lighting and a light blur.
 
-   Import after glass.css, before pagination.css / mobile.css.
+   Import order: after hospital-dash.css, before pagination.css and the
+   final mobile.css layer.
    ===================================================================== */
 
-html:root:root:root{ --lg-radius:26px; --lg-radius-sm:20px; --lg-gap:3px; }
-html:root:root:root:not(.light-mode){
+html:root:root{ --lg-radius:16px; --lg-radius-sm:14px; --lg-gap:3px; }
+html:root:root:not(.light-mode){
   --lg-top:rgba(255,255,255,.075); --lg-bot:rgba(255,255,255,.02);
   --lg-glare:.16;
   --lg-inner:rgba(255,255,255,.34); --lg-inner2:rgba(255,255,255,.16); --lg-lens:rgba(255,255,255,.07);
@@ -28,7 +39,7 @@ html:root:root:root:not(.light-mode){
   --lg-shadow:rgba(0,0,0,.58); --lg-shadow-2:rgba(0,0,0,.42);
   --lg-tint-a:30%; --lg-tint-b:12%;
 }
-html:root:root:root.light-mode{
+html:root:root.light-mode{
   --lg-top:rgba(255,255,255,.26); --lg-bot:rgba(255,255,255,.08);
   --lg-glare:.55;
   --lg-inner:rgba(255,255,255,.95); --lg-inner2:rgba(255,255,255,.70); --lg-lens:rgba(255,255,255,.32);
@@ -39,50 +50,51 @@ html:root:root:root.light-mode{
   --lg-tint-a:34%; --lg-tint-b:16%;
 }
 
-/* ---- surface -------------------------------------------------------- */
-html:root:root:root .card,
-html:root:root:root .dash-panel,
-html:root:root:root .owner-panel,
-html:root:root:root .auth-card,
-html:root:root:root .hd-card,
-html:root:root:root .liquid-glass,
-html:root:root:root .glass-card,
-html:root:root:root .dash-modal,
-html:root:root:root .dash-sync-panel,
-html:root:root:root .hd-root .hd-card{ --lg-r:var(--lg-radius); }
-html:root:root:root .dash-stat-card,
-html:root:root:root .premium-stat,
-html:root:root:root .owner-stat-card,
-html:root:root:root .hd-sub-card,
-html:root:root:root .hd-kpi,
-html:root:root:root .dash-date-card,
-html:root:root:root .hd-root .hd-sub-card,
-html:root:root:root .hd-root .hd-kpi,
-html:root:root:root [class$="-card"],
-html:root:root:root [class*="-card "]{ --lg-r:var(--lg-radius-sm); }
-html:root:root:root .card,
-html:root:root:root .dash-panel,
-html:root:root:root .owner-panel,
-html:root:root:root .auth-card,
-html:root:root:root .hd-card,
-html:root:root:root .liquid-glass,
-html:root:root:root .glass-card,
-html:root:root:root .dash-modal,
-html:root:root:root .dash-sync-panel,
-html:root:root:root .hd-root .hd-card,
-html:root:root:root .dash-stat-card,
-html:root:root:root .premium-stat,
-html:root:root:root .owner-stat-card,
-html:root:root:root .hd-sub-card,
-html:root:root:root .hd-kpi,
-html:root:root:root .dash-date-card,
-html:root:root:root .hd-root .hd-sub-card,
-html:root:root:root .hd-root .hd-kpi,
-html:root:root:root [class$="-card"],
-html:root:root:root [class*="-card "]{
+/* ---- surfaces --------------------------------------------------------
+   Panels (--lg-radius) and small tiles (--lg-radius-sm). */
+html:root:root body .card,
+html:root:root body .dash-panel,
+html:root:root body .owner-panel,
+html:root:root body .auth-card,
+html:root:root body .liquid-glass,
+html:root:root body .glass-card,
+html:root:root body .dash-modal,
+html:root:root body .dash-sync-panel,
+html:root:root body .hd-root .hd-card{ --lg-r:var(--lg-radius); }
+html:root:root body .dash-stat-card,
+html:root:root body .premium-stat,
+html:root:root body .owner-stat-card,
+html:root:root body .hd-root .hd-sub-card,
+html:root:root body .hd-root .hd-kpi,
+html:root:root body .dash-date-card{ --lg-r:var(--lg-radius-sm); }
+
+/* ---- glass body -------------------------------------------------------
+   Layers, bottom to top:
+     1. luminance gradient (top lighter, bottom darker)
+     2. tint gradient (--glass-tint, set per card or by the presets)
+     3. diagonal glare streak
+     4. specular highlight — position follows --specular-offset and its
+        height follows --specular-stretch (scroll-velocity sheen). */
+html:root:root body .card,
+html:root:root body .dash-panel,
+html:root:root body .owner-panel,
+html:root:root body .auth-card,
+html:root:root body .liquid-glass,
+html:root:root body .glass-card,
+html:root:root body .dash-modal,
+html:root:root body .dash-sync-panel,
+html:root:root body .hd-root .hd-card,
+html:root:root body .dash-stat-card,
+html:root:root body .premium-stat,
+html:root:root body .owner-stat-card,
+html:root:root body .hd-root .hd-sub-card,
+html:root:root body .hd-root .hd-kpi,
+html:root:root body .dash-date-card{
   position:relative;
   isolation:isolate;
   background:
+    radial-gradient(120% calc(56% * var(--specular-stretch, 1)) at 50% calc(38% + var(--specular-offset, 0px)),
+      rgba(255,255,255,calc(var(--lg-glare) * .5)) 0%, rgba(255,255,255,0) 100%),
     linear-gradient(118deg,
       rgba(255,255,255,var(--lg-glare)) 0%,
       rgba(255,255,255,0) 30%,
@@ -108,26 +120,21 @@ html:root:root:root [class*="-card "]{
 }
 
 /* ---- outer rim: bright at top-left and bottom-right only ------------ */
-html:root:root:root .card::after,
-html:root:root:root .dash-panel::after,
-html:root:root:root .owner-panel::after,
-html:root:root:root .auth-card::after,
-html:root:root:root .hd-card::after,
-html:root:root:root .liquid-glass::after,
-html:root:root:root .glass-card::after,
-html:root:root:root .dash-modal::after,
-html:root:root:root .dash-sync-panel::after,
-html:root:root:root .hd-root .hd-card::after,
-html:root:root:root .dash-stat-card::after,
-html:root:root:root .premium-stat::after,
-html:root:root:root .owner-stat-card::after,
-html:root:root:root .hd-sub-card::after,
-html:root:root:root .hd-kpi::after,
-html:root:root:root .dash-date-card::after,
-html:root:root:root .hd-root .hd-sub-card::after,
-html:root:root:root .hd-root .hd-kpi::after,
-html:root:root:root [class$="-card"]::after,
-html:root:root:root [class*="-card "]::after{
+html:root:root body .card::after,
+html:root:root body .dash-panel::after,
+html:root:root body .owner-panel::after,
+html:root:root body .auth-card::after,
+html:root:root body .liquid-glass::after,
+html:root:root body .glass-card::after,
+html:root:root body .dash-modal::after,
+html:root:root body .dash-sync-panel::after,
+html:root:root body .hd-root .hd-card::after,
+html:root:root body .dash-stat-card::after,
+html:root:root body .premium-stat::after,
+html:root:root body .owner-stat-card::after,
+html:root:root body .hd-root .hd-sub-card::after,
+html:root:root body .hd-root .hd-kpi::after,
+html:root:root body .dash-date-card::after{
   content:"";
   position:absolute !important; inset:0 !important; width:auto !important; height:auto !important; margin:0 !important;
   z-index:2 !important; pointer-events:none; border:0 !important;
@@ -145,31 +152,27 @@ html:root:root:root [class*="-card "]::after{
   box-shadow:none !important; filter:none !important; opacity:1 !important; transition:none !important; animation:none !important;
 }
 
-/* ---- inner rim: the second edge of thick glass ---------------------- */
-html:root:root:root .card::before,
-html:root:root:root .dash-panel::before,
-html:root:root:root .owner-panel::before,
-html:root:root:root .auth-card::before,
-html:root:root:root .hd-card::before,
-html:root:root:root .liquid-glass::before,
-html:root:root:root .glass-card::before,
-html:root:root:root .dash-modal::before,
-html:root:root:root .dash-sync-panel::before,
-html:root:root:root .hd-root .hd-card::before,
-html:root:root:root .dash-stat-card::before,
-html:root:root:root .premium-stat::before,
-html:root:root:root .owner-stat-card::before,
-html:root:root:root .hd-sub-card::before,
-html:root:root:root .hd-kpi::before,
-html:root:root:root .dash-date-card::before,
-html:root:root:root .hd-root .hd-sub-card::before,
-html:root:root:root .hd-root .hd-kpi::before,
-html:root:root:root [class$="-card"]::before,
-html:root:root:root [class*="-card "]::before{
+/* ---- inner rim: the second edge of thick glass -----------------------
+   NOT applied to .hd-kpi — its ::before is the coloured accent bar from
+   hospital-dash.css and must survive the glass layer untouched. */
+html:root:root body .card::before,
+html:root:root body .dash-panel::before,
+html:root:root body .owner-panel::before,
+html:root:root body .auth-card::before,
+html:root:root body .liquid-glass::before,
+html:root:root body .glass-card::before,
+html:root:root body .dash-modal::before,
+html:root:root body .dash-sync-panel::before,
+html:root:root body .hd-root .hd-card:not(.hd-kpi)::before,
+html:root:root body .dash-stat-card::before,
+html:root:root body .premium-stat::before,
+html:root:root body .owner-stat-card::before,
+html:root:root body .hd-root .hd-sub-card::before,
+html:root:root body .dash-date-card::before{
   content:"";
   position:absolute !important; inset:var(--lg-gap) !important; width:auto !important; height:auto !important; margin:0 !important;
   z-index:1 !important; pointer-events:none; border:0 !important;
-  border-radius:calc(var(--lg-r) - var(--lg-gap)) !important;
+  border-radius:calc(var(--lg-r, var(--lg-radius)) - var(--lg-gap)) !important;
   padding:1px !important;
   background:linear-gradient(135deg,
     rgba(255,255,255,calc(var(--lg-rim) * .42)) 0%,
@@ -185,68 +188,65 @@ html:root:root:root [class*="-card "]::before{
 
 /* ---- lift ------------------------------------------------------------ */
 @media (hover:hover){
-  html:root:root:root .card:hover,
-  html:root:root:root .dash-panel:hover,
-  html:root:root:root .owner-panel:hover,
-  html:root:root:root .auth-card:hover,
-  html:root:root:root .hd-card:hover,
-  html:root:root:root .liquid-glass:hover,
-  html:root:root:root .glass-card:hover,
-  html:root:root:root .dash-modal:hover,
-  html:root:root:root .dash-sync-panel:hover,
-  html:root:root:root .hd-root .hd-card:hover,
-  html:root:root:root .dash-stat-card:hover,
-  html:root:root:root .premium-stat:hover,
-  html:root:root:root .owner-stat-card:hover,
-  html:root:root:root .hd-sub-card:hover,
-  html:root:root:root .hd-kpi:hover,
-  html:root:root:root .dash-date-card:hover,
-  html:root:root:root .hd-root .hd-sub-card:hover,
-  html:root:root:root .hd-root .hd-kpi:hover,
-  html:root:root:root [class$="-card"]:hover,
-  html:root:root:root [class*="-card "]:hover{
+  html:root:root body .card:hover,
+  html:root:root body .dash-panel:hover,
+  html:root:root body .owner-panel:hover,
+  html:root:root body .auth-card:hover,
+  html:root:root body .liquid-glass:hover,
+  html:root:root body .glass-card:hover,
+  html:root:root body .dash-sync-panel:hover,
+  html:root:root body .hd-root .hd-card:hover,
+  html:root:root body .dash-stat-card:hover,
+  html:root:root body .premium-stat:hover,
+  html:root:root body .owner-stat-card:hover,
+  html:root:root body .hd-root .hd-sub-card:hover,
+  html:root:root body .hd-root .hd-kpi:hover,
+  html:root:root body .dash-date-card:hover{
     transform:translateY(-3px);
     box-shadow:
-    0 0 0 1px var(--lg-hair),
-    0 30px 44px -16px var(--lg-shadow),
-    0 10px 16px -6px color-mix(in srgb, var(--glass-tint, var(--lg-shadow-2)) 35%, var(--lg-shadow-2)),
-    inset 3px 4px 8px -3px var(--lg-inner),
-    inset -3px -4px 8px -3px var(--lg-inner2),
-    inset 0 0 26px var(--lg-lens),
-    inset 0 -14px 22px -16px color-mix(in srgb, var(--glass-tint, var(--lg-thick)) 55%, var(--lg-thick)) !important;
+      0 0 0 1px var(--lg-hair),
+      0 30px 44px -16px var(--lg-shadow),
+      0 10px 16px -6px color-mix(in srgb, var(--glass-tint, var(--lg-shadow-2)) 35%, var(--lg-shadow-2)),
+      inset 3px 4px 8px -3px var(--lg-inner),
+      inset -3px -4px 8px -3px var(--lg-inner2),
+      inset 0 0 26px var(--lg-lens),
+      inset 0 -14px 22px -16px color-mix(in srgb, var(--glass-tint, var(--lg-thick)) 55%, var(--lg-thick)) !important;
   }
 }
-html:root:root:root .hd-kpi.is-link:active{ transform:translateY(-1px) scale(.992); }
+html:root:root body .hd-kpi.is-link:active{ transform:translateY(-1px) scale(.992); }
+/* Modals must not jump when hovered */
+html:root:root body .dash-modal:hover{ transform:none; }
 
 /* ---- modals keep more body so forms stay readable -------------------- */
-html:root:root:root:not(.light-mode) .dash-modal{ --lg-top:rgba(22,34,48,.80); --lg-bot:rgba(14,24,36,.84); }
-html:root:root:root.light-mode .dash-modal{ --lg-top:rgba(255,255,255,.84); --lg-bot:rgba(246,249,252,.78); }
-html:root:root:root .dash-modal{ -webkit-backdrop-filter:blur(14px) saturate(160%); backdrop-filter:blur(14px) saturate(160%); }
-html:root:root:root .dash-modal:hover{ transform:none; }
+html:root:root body:not(.light-mode) .dash-modal{ --lg-top:rgba(22,34,48,.80); --lg-bot:rgba(14,24,36,.84); }
+html:root:root body.light-mode .dash-modal{ --lg-top:rgba(255,255,255,.84); --lg-bot:rgba(246,249,252,.78); }
+html:root:root body .dash-modal{ -webkit-backdrop-filter:blur(14px) saturate(160%); backdrop-filter:blur(14px) saturate(160%); }
 
 /* ---- refraction (Chromium desktop, class set from main.jsx) ----------- */
-html.lg-refract:root:root:root :is(.card, .dash-panel, .owner-panel, .auth-card, .hd-card, .liquid-glass, .glass-card, .dash-modal, .dash-sync-panel, .hd-root .hd-card):not(.dash-modal){
+html.lg-refract:root:root body :is(.card, .dash-panel, .owner-panel, .auth-card, .liquid-glass, .glass-card, .dash-sync-panel, .hd-root .hd-card):not(.dash-modal){
   -webkit-backdrop-filter:blur(1.5px) url(#lg-panel) saturate(165%) brightness(1.05);
   backdrop-filter:blur(1.5px) url(#lg-panel) saturate(165%) brightness(1.05);
 }
-html.lg-refract:root:root:root :is(.dash-stat-card, .premium-stat, .owner-stat-card, .hd-sub-card, .hd-kpi, .dash-date-card, .hd-root .hd-sub-card, .hd-root .hd-kpi, [class$="-card"], [class*="-card "]){
+html.lg-refract:root:root body :is(.dash-stat-card, .premium-stat, .owner-stat-card, .hd-root .hd-sub-card, .hd-root .hd-kpi, .dash-date-card){
   -webkit-backdrop-filter:blur(1px) url(#lg-tile) saturate(165%) brightness(1.05);
   backdrop-filter:blur(1px) url(#lg-tile) saturate(165%) brightness(1.05);
 }
 
 /* ---- tints (any colour: set --glass-tint) ----------------------------- */
-html:root:root:root .hd-kpi{ --glass-tint:var(--tone); }
-html:root:root:root .premium-stat.teal-stat{ --glass-tint:var(--teal); }
-html:root:root:root .premium-stat.violet-stat{ --glass-tint:var(--violet); }
-html:root:root:root .premium-stat.gold-stat{ --glass-tint:var(--gold); }
-html:root:root:root .premium-stat.red-stat{ --glass-tint:var(--danger); }
-html:root:root:root .glass-lavender{ --glass-tint:#9b8cf0; }
-html:root:root:root .glass-mint{ --glass-tint:#5fd0a0; }
-html:root:root:root .glass-coral{ --glass-tint:#ff8a78; }
-html:root:root:root .glass-sky{ --glass-tint:#5db7f5; }
-html:root:root:root .glass-amber{ --glass-tint:#f2b84b; }
-html:root:root:root .glass-rose{ --glass-tint:#f06fa6; }
-html:root:root:root .glass-none{ --glass-tint:transparent; }
+html:root:root body .hd-root .hd-kpi{ --glass-tint:var(--tone); }
+html:root:root body .premium-stat.teal-stat{ --glass-tint:var(--teal); }
+html:root:root body .premium-stat.violet-stat{ --glass-tint:var(--violet); }
+html:root:root body .premium-stat.gold-stat{ --glass-tint:var(--gold); }
+html:root:root body .premium-stat.red-stat{ --glass-tint:var(--danger); }
+html:root:root body .glass-emerald{ --glass-tint:#34D399; }
+html:root:root body .glass-teal{ --glass-tint:#2DD4BF; }
+html:root:root body .glass-lavender{ --glass-tint:#9b8cf0; }
+html:root:root body .glass-mint{ --glass-tint:#5fd0a0; }
+html:root:root body .glass-coral{ --glass-tint:#ff8a78; }
+html:root:root body .glass-sky{ --glass-tint:#5db7f5; }
+html:root:root body .glass-amber{ --glass-tint:#f2b84b; }
+html:root:root body .glass-rose{ --glass-tint:#f06fa6; }
+html:root:root body .glass-none{ --glass-tint:transparent; }
 
 /* ---- optional: soft light behind the cards (add class lg-ambient to <html>)
    Glass only has something to refract when something is behind it. */
@@ -264,51 +264,40 @@ html.lg-ambient.light-mode body::before{
 
 /* ---- small screens, fallbacks, reduced motion ------------------------- */
 @media (max-width:700px){
-  html:root:root:root{ --lg-radius:22px; --lg-radius-sm:18px; --lg-gap:2.5px; }
+  html:root:root{ --lg-radius:15px; --lg-radius-sm:13px; --lg-gap:2.5px; }
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  html:root:root:root:not(.light-mode){ --lg-top:rgba(40,52,66,.90); --lg-bot:rgba(26,36,48,.92); }
-  html:root:root:root.light-mode{ --lg-top:rgba(255,255,255,.90); --lg-bot:rgba(246,249,252,.88); }
+  html:root:root:not(.light-mode){ --lg-top:rgba(40,52,66,.90); --lg-bot:rgba(26,36,48,.92); }
+  html:root:root.light-mode{ --lg-top:rgba(255,255,255,.90); --lg-bot:rgba(246,249,252,.88); }
 }
 @media (prefers-reduced-motion:reduce){
-  html:root:root:root .card,
-html:root:root:root .dash-panel,
-html:root:root:root .owner-panel,
-html:root:root:root .auth-card,
-html:root:root:root .hd-card,
-html:root:root:root .liquid-glass,
-html:root:root:root .glass-card,
-html:root:root:root .dash-modal,
-html:root:root:root .dash-sync-panel,
-html:root:root:root .hd-root .hd-card,
-html:root:root:root .dash-stat-card,
-html:root:root:root .premium-stat,
-html:root:root:root .owner-stat-card,
-html:root:root:root .hd-sub-card,
-html:root:root:root .hd-kpi,
-html:root:root:root .dash-date-card,
-html:root:root:root .hd-root .hd-sub-card,
-html:root:root:root .hd-root .hd-kpi,
-html:root:root:root [class$="-card"],
-html:root:root:root [class*="-card "]{ transition:none; }
-  html:root:root:root .card:hover,
-html:root:root:root .dash-panel:hover,
-html:root:root:root .owner-panel:hover,
-html:root:root:root .auth-card:hover,
-html:root:root:root .hd-card:hover,
-html:root:root:root .liquid-glass:hover,
-html:root:root:root .glass-card:hover,
-html:root:root:root .dash-modal:hover,
-html:root:root:root .dash-sync-panel:hover,
-html:root:root:root .hd-root .hd-card:hover,
-html:root:root:root .dash-stat-card:hover,
-html:root:root:root .premium-stat:hover,
-html:root:root:root .owner-stat-card:hover,
-html:root:root:root .hd-sub-card:hover,
-html:root:root:root .hd-kpi:hover,
-html:root:root:root .dash-date-card:hover,
-html:root:root:root .hd-root .hd-sub-card:hover,
-html:root:root:root .hd-root .hd-kpi:hover,
-html:root:root:root [class$="-card"]:hover,
-html:root:root:root [class*="-card "]:hover{ transform:none; }
+  html:root:root body .card,
+  html:root:root body .dash-panel,
+  html:root:root body .owner-panel,
+  html:root:root body .auth-card,
+  html:root:root body .liquid-glass,
+  html:root:root body .glass-card,
+  html:root:root body .dash-modal,
+  html:root:root body .dash-sync-panel,
+  html:root:root body .hd-root .hd-card,
+  html:root:root body .dash-stat-card,
+  html:root:root body .premium-stat,
+  html:root:root body .owner-stat-card,
+  html:root:root body .hd-root .hd-sub-card,
+  html:root:root body .hd-root .hd-kpi,
+  html:root:root body .dash-date-card{ transition:none; }
+  html:root:root body .card:hover,
+  html:root:root body .dash-panel:hover,
+  html:root:root body .owner-panel:hover,
+  html:root:root body .auth-card:hover,
+  html:root:root body .liquid-glass:hover,
+  html:root:root body .glass-card:hover,
+  html:root:root body .dash-sync-panel:hover,
+  html:root:root body .hd-root .hd-card:hover,
+  html:root:root body .dash-stat-card:hover,
+  html:root:root body .premium-stat:hover,
+  html:root:root body .owner-stat-card:hover,
+  html:root:root body .hd-root .hd-sub-card:hover,
+  html:root:root body .hd-root .hd-kpi:hover,
+  html:root:root body .dash-date-card:hover{ transform:none; }
 }
