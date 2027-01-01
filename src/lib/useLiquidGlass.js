@@ -13,9 +13,10 @@
 //   • --specular-offset  (px)  — sheen band Y position
 //   • --specular-stretch (1.0-1.5) — vertical stretch factor
 //
-// These variables are read by glass.css:
-//   .liquid-glass::before {
-//     transform: translateY(var(--specular-offset)) scaleY(var(--specular-stretch));
+// These variables are read by liquid-glass.css:
+//   .dash-panel, .hd-card … {
+//     background:
+//       radial-gradient(<size*stretch> at 50% calc(50% + var(--specular-offset)), …);
 //   }
 //
 // PERFORMANCE:
@@ -41,6 +42,11 @@ import { useEffect } from 'react';
 
 export function useLiquidGlass(scrollRef) {
   useEffect(() => {
+    // Respect reduced-motion: the sheen must not drift on its own.
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined;
+    }
+
     // Determine the scroll container: the passed ref, or window.
     const container = scrollRef?.current || window;
 
